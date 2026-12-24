@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, Injectable, UnauthorizedException, ForbiddenException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { hash, compare } from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
@@ -42,6 +42,15 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user || !user.isActive) throw new UnauthorizedException('Account is unavailable');
     return publicUser(user);
+  }
+
+  async becomeModel(id: string) {
+    const user = await this.prisma.user.findUnique({ where: { id } });
+    if (!user || !user.isActive) throw new UnauthorizedException('Account is unavailable');
+    if (user.role === 'MODEL') return publicUser(user);
+    if (user.role !== 'USER') throw new ForbiddenException('This account cannot be converted to a model account');
+    const updated = await this.prisma.user.update({ where: { id }, data: { role: 'MODEL' } });
+    return publicUser(updated);
   }
 
   async listUsers() {
