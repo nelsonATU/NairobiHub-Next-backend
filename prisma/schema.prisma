@@ -1,0 +1,144 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  MODEL
+  AGENCY_ADMIN
+  SUPER_ADMIN
+}
+
+enum ListingType {
+  INDEPENDENT
+  AGENCY
+}
+
+enum ListingStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum Gender {
+  WOMAN
+  MAN
+  TRANSGENDER
+  OTHER
+}
+
+enum Orientation {
+  STRAIGHT
+  GAY
+  BISEXUAL
+  OTHER
+}
+
+enum Interest {
+  EVERYONE
+  WOMEN
+  MEN
+  TRANSGENDER
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+}
+
+model User {
+  id           String      @id @default(cuid())
+  email        String?     @unique
+  phone        String?     @unique
+  passwordHash String
+  displayName  String?
+  role         UserRole    @default(USER)
+  isActive     Boolean     @default(true)
+  agency       Agency?
+  listings     Listing[]   @relation("ListingOwner")
+  favourites   Favourite[]
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+}
+
+model Agency {
+  id          String    @id @default(cuid())
+  name        String
+  slug        String    @unique
+  description String?
+  phone       String?
+  email       String?
+  county      String?
+  area        String?
+  ownerId     String    @unique
+  owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  listings    Listing[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model Listing {
+  id             String        @id @default(cuid())
+  slug           String        @unique
+  name           String
+  shortDescription String?
+  description    String?
+  listingType    ListingType
+  status         ListingStatus @default(PENDING)
+  gender         Gender?
+  orientation    Orientation?
+  interestedIn   Interest?
+  age            Int?
+  heightCm       Int?
+  weightKg       Int?
+  nationality    String?
+  phone          String?
+  whatsapp       String?
+  county         String
+  area           String
+  services       String[]      @default([])
+  workingDays    String[]      @default([])
+  workingHours   String?
+  ownerId        String
+  owner          User          @relation("ListingOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  agencyId       String?
+  agency         Agency?       @relation(fields: [agencyId], references: [id], onDelete: SetNull)
+  media          ListingMedia[]
+  favourites     Favourite[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([status, county, area])
+  @@index([listingType, gender, orientation])
+}
+
+model ListingMedia {
+  id        String    @id @default(cuid())
+  url       String
+  type      MediaType
+  sortOrder Int       @default(0)
+  listingId String
+  listing   Listing   @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+
+  @@index([listingId, sortOrder])
+}
+
+model Favourite {
+  id        String   @id @default(cuid())
+  userId    String
+  listingId String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listing   Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, listingId])
+  @@index([userId])
+}
