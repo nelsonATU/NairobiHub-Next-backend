@@ -44,7 +44,15 @@ export class AuthService {
     return publicUser(user);
   }
 
-  async listUsers() {\n    return this.prisma.user.findMany({\n      select: { id: true, displayName: true, email: true, phone: true, role: true, isActive: true, createdAt: true },\n      orderBy: { createdAt: 'desc' },\n      take: 100,\n    });\n  }\n\n  async updateRole(id: string, role: 'USER' | 'MODEL' | 'AGENCY_ADMIN' | 'SUPER_ADMIN') {
+  async listUsers() {
+    return this.prisma.user.findMany({
+      select: { id: true, displayName: true, email: true, phone: true, role: true, isActive: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+  }
+
+  async updateRole(id: string, role: 'USER' | 'MODEL' | 'AGENCY_ADMIN' | 'SUPER_ADMIN') {
     const user = await this.prisma.user.update({ where: { id }, data: { role } });
     return publicUser(user);
   }
