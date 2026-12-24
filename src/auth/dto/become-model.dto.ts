@@ -15,8 +15,9 @@ export class BecomeModelDto {
   @IsOptional() @IsString() @MaxLength(80) nationality?: string;
   @IsString() @MinLength(7) @MaxLength(24) phone!: string;
   @IsOptional() @IsString() @MaxLength(24) whatsapp?: string;
-  @IsString() @MinLength(2) @MaxLength(80) county!: string;
-  @IsString() @MinLength(2) @MaxLength(100) area!: string;
+  @IsString() @MinLength(5) @MaxLength(80) areaId!: string;
+  @IsOptional() @IsString() @MaxLength(80) county?: string;
+  @IsOptional() @IsString() @MaxLength(100) area?: string;
   @IsOptional() @IsArray() @IsString({ each: true }) services?: string[];
   @IsOptional() @IsArray() @IsString({ each: true }) workingDays?: string[];
   @IsOptional() @IsString() @MaxLength(100) workingHours?: string;
