@@ -18,6 +18,7 @@ export class BecomeModelDto {
   @IsString() @MinLength(5) @MaxLength(80) areaId!: string;
   @IsOptional() @IsString() @MaxLength(80) county?: string;
   @IsOptional() @IsString() @MaxLength(100) area?: string;
+  @IsOptional() @IsArray() @IsString({ each: true }) serviceIds?: string[];
   @IsOptional() @IsArray() @IsString({ each: true }) services?: string[];
   @IsOptional() @IsArray() @IsString({ each: true }) workingDays?: string[];
   @IsOptional() @IsString() @MaxLength(100) workingHours?: string;
