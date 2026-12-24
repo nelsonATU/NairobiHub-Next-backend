@@ -50,6 +50,9 @@ export class AuthService {
     if (!user || !user.isActive) throw new UnauthorizedException('Account is unavailable');
     if (user.role !== 'USER') throw new ForbiddenException('Only a standard member account can submit a model profile');
     if (user.modelProfile) throw new ConflictException('A model profile already exists for this account');
+    if (dto.listingType === 'INDEPENDENT' && (!dto.age || dto.age < 18)) {
+      throw new ConflictException('Independent model profiles must confirm an age of at least 18');
+    }
     if (dto.listingType === 'AGENCY' && !dto.agencyName?.trim()) {
       throw new ConflictException('Agency name is required for an agency account');
     }
