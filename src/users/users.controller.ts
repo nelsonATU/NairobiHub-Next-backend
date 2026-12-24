@@ -1,5 +1,7 @@
 import { Body, Controller, Get, Param, Patch, UseGuards } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { AuthService } from '../auth/auth.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -9,13 +11,27 @@ import { UpdateRoleDto } from './dto/update-role.dto';
 @Controller('users')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class UsersController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(private readonly auth: AuthService, private readonly prisma: PrismaService) {}
+
+  @Get('me/listings')
+  @Roles(UserRole.MODEL)
+  async myListings(@CurrentUser() user: { id: string }) {
+    const listings = await this.prisma.listing.findMany({
+      where: { ownerId: user.id },
+      select: {
+        id: true, slug: true, name: true, shortDescription: true,
+        county: true, area: true, status: true, listingType: true,
+        createdAt: true, updatedAt: true,
+        media: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true, type: true } },
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+    return { listings };
+  }
 
   @Get()
   @Roles(UserRole.SUPER_ADMIN)
-  listUsers() {
-    return this.auth.listUsers();
-  }
+  listUsers() { return this.auth.listUsers(); }
 
   @Patch(':id/role')
   @Roles(UserRole.SUPER_ADMIN)
