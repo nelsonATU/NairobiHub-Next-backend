@@ -46,9 +46,9 @@ The initial PostgreSQL migration is in `prisma/migrations`. Run `npm run prisma:
 
 ## Deployment
 Vercel detects the NestJS entry point in `src/main.ts`. Configure:
-- `DATABASE_URL` — PostgreSQL connection string.
+- `DATABASE_URL` — pooled PostgreSQL connection string for application queries.
+- `DATABASE_URL_UNPOOLED` — direct PostgreSQL connection string for Prisma migrations.
 - `JWT_SECRET` — random secret with at least 32 characters.
-- `INITIAL_SUPER_ADMIN_EMAIL` — email to bootstrap as the first super administrator.
 - `CORS_ORIGINS` — comma-separated frontend origins.
 
 The Vercel project should use the NestJS framework preset and automatic build settings.
