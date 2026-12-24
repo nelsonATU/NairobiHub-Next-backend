@@ -112,6 +112,7 @@ model ModelProfile {
   areaId           String?
   areaRecord       Area?       @relation(fields: [areaId], references: [id], onDelete: Restrict)
   services         String[]    @default([])
+  serviceRecords   ModelProfileService[]
   workingDays      String[]    @default([])
   workingHours     String?
   profilePhotoUrl  String?
@@ -198,4 +199,30 @@ model Favourite {
 
   @@unique([userId, listingId])
   @@index([userId])
+}
+
+
+model Service {
+  id          String                 @id @default(cuid())
+  name        String                 @unique
+  slug        String                 @unique
+  description String?
+  isActive    Boolean                @default(true)
+  sortOrder   Int                    @default(0)
+  profiles    ModelProfileService[]
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+
+  @@index([isActive, sortOrder])
+}
+
+model ModelProfileService {
+  modelProfileId String
+  serviceId      String
+  modelProfile   ModelProfile @relation(fields: [modelProfileId], references: [id], onDelete: Cascade)
+  service        Service      @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  createdAt      DateTime     @default(now())
+
+  @@id([modelProfileId, serviceId])
+  @@index([serviceId])
 }
