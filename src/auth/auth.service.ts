@@ -63,6 +63,14 @@ export class AuthService {
     });
     if (!selectedArea) throw new NotFoundException('Selected area was not found. Search and select an area from the directory.');
 
+    const serviceIds = [...new Set(dto.serviceIds || [])];
+    const selectedServices = serviceIds.length
+      ? await this.prisma.service.findMany({ where: { id: { in: serviceIds }, isActive: true } })
+      : [];
+    if (selectedServices.length !== serviceIds.length) {
+      throw new NotFoundException('One or more selected services are unavailable. Refresh the service list and try again.');
+    }
+
     const role = dto.listingType === 'AGENCY' ? 'AGENCY_ADMIN' : 'MODEL';
     const updated = await this.prisma.$transaction(async (tx) => {
       await tx.modelProfile.create({
@@ -75,7 +83,9 @@ export class AuthService {
           bodyType: dto.bodyType?.trim() || null, nationality: dto.nationality?.trim() || null,
           phone: dto.phone.trim(), whatsapp: dto.whatsapp?.trim() || null,
           areaId: selectedArea.id, county: selectedArea.county.name, area: selectedArea.name,
-          services: dto.services || [], workingDays: dto.workingDays || [],
+          services: selectedServices.map((service) => service.name),
+          serviceRecords: { create: selectedServices.map((service) => ({ serviceId: service.id })) },
+          workingDays: dto.workingDays || [],
           workingHours: dto.workingHours?.trim() || null,
           profilePhotoUrl: dto.profilePhotoUrl?.trim() || null,
         },
