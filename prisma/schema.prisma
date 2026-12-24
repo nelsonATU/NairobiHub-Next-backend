@@ -3,55 +3,43 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider  = "postgresql"
   url       = env("DATABASE_URL")
   directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
-enum UserRole {
-  USER
-  MODEL
-  AGENCY_ADMIN
-  SUPER_ADMIN
+enum UserRole { USER MODEL AGENCY_ADMIN SUPER_ADMIN }
+enum ListingType { INDEPENDENT AGENCY }
+enum ListingStatus { DRAFT PENDING APPROVED REJECTED SUSPENDED }
+enum Gender { WOMAN MAN TRANSGENDER OTHER }
+enum Orientation { STRAIGHT GAY BISEXUAL OTHER }
+enum Interest { EVERYONE WOMEN MEN TRANSGENDER }
+enum MediaType { IMAGE VIDEO }
+
+model County {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String   @unique
+  slug      String   @unique
+  areas     Area[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
-enum ListingType {
-  INDEPENDENT
-  AGENCY
-}
+model Area {
+  id           String         @id @default(cuid())
+  name         String
+  slug         String
+  countyId     String
+  county       County         @relation(fields: [countyId], references: [id], onDelete: Restrict)
+  modelProfiles ModelProfile[]
+  agencies     Agency[]
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
 
-enum ListingStatus {
-  DRAFT
-  PENDING
-  APPROVED
-  REJECTED
-  SUSPENDED
-}
-
-enum Gender {
-  WOMAN
-  MAN
-  TRANSGENDER
-  OTHER
-}
-
-enum Orientation {
-  STRAIGHT
-  GAY
-  BISEXUAL
-  OTHER
-}
-
-enum Interest {
-  EVERYONE
-  WOMEN
-  MEN
-  TRANSGENDER
-}
-
-enum MediaType {
-  IMAGE
-  VIDEO
+  @@unique([countyId, slug])
+  @@index([name])
+  @@index([countyId, name])
 }
 
 model User {
@@ -71,30 +59,34 @@ model User {
 }
 
 model ModelProfile {
-  id              String      @id @default(cuid())
-  userId          String      @unique
-  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  displayName     String
+  id               String      @id @default(cuid())
+  userId           String      @unique
+  user             User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName      String
   shortDescription String?
-  description     String?
-  gender          Gender?
-  orientation     Orientation?
-  interestedIn    Interest?
-  age             Int?
-  heightCm        Int?
-  weightKg        Int?
-  bodyType        String?
-  nationality     String?
-  phone           String?
-  whatsapp        String?
-  county          String?
-  area            String?
-  services        String[]    @default([])
-  workingDays     String[]    @default([])
-  workingHours    String?
-  profilePhotoUrl String?
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  description      String?
+  gender           Gender?
+  orientation      Orientation?
+  interestedIn     Interest?
+  age              Int?
+  heightCm         Int?
+  weightKg         Int?
+  bodyType         String?
+  nationality      String?
+  phone            String?
+  whatsapp         String?
+  county           String?
+  area             String?
+  areaId           String?
+  areaRecord       Area?       @relation(fields: [areaId], references: [id], onDelete: Restrict)
+  services         String[]    @default([])
+  workingDays      String[]    @default([])
+  workingHours     String?
+  profilePhotoUrl  String?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  @@index([areaId])
 }
 
 model Agency {
@@ -106,11 +98,15 @@ model Agency {
   email       String?
   county      String?
   area        String?
+  areaId      String?
+  areaRecord  Area?     @relation(fields: [areaId], references: [id], onDelete: Restrict)
   ownerId     String    @unique
   owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   listings    Listing[]
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
+
+  @@index([areaId])
 }
 
 model Listing {
@@ -128,7 +124,7 @@ model Listing {
   heightCm         Int?
   weightKg         Int?
   nationality      String?
-  phone            String?
+  phone            String
   whatsapp         String?
   county           String
   area             String
