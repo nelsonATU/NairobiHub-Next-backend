@@ -11,7 +11,7 @@ NestJS REST API for the NairobiHub Next.js frontend.
 - Helmet security headers and configurable CORS
 
 ## Local setup
-1. Copy `.env.example` to `.env` and configure `DATABASE_URL`, `JWT_SECRET` and `INITIAL_SUPER_ADMIN_EMAIL`.
+1. Copy `.env.example` to `.env` and configure `DATABASE_URL` and `JWT_SECRET`.
 2. Run `npm install`.
 3. Start PostgreSQL: `docker compose up -d postgres`.
 4. Generate the Prisma client: `npm run prisma:generate`.
@@ -39,7 +39,7 @@ Passwords are hashed with bcrypt. Successful registration and login issue a seve
 
 Users cannot choose their role during registration. Only a `SUPER_ADMIN` can list users (`GET /api/v1/users`) and change a role (`PATCH /api/v1/users/:id/role`, body: `{"role":"MODEL"}`). The guard loads the current role from PostgreSQL on each protected request, so role changes and account deactivation take effect immediately.
 
-To bootstrap the first super administrator, set `INITIAL_SUPER_ADMIN_EMAIL` to the intended email before that person registers. Do not leave the example value in production.
+The first super administrator must be promoted directly in PostgreSQL after their account is registered and the email is confirmed. For example, run `UPDATE "User" SET "role" = 'SUPER_ADMIN' WHERE "email" = 'admin@example.com';` in the database console. Do not expose a public endpoint for first-admin bootstrap.
 
 ## Database
 The initial PostgreSQL migration is in `prisma/migrations`. Run `npm run prisma:deploy` once a database is connected.
