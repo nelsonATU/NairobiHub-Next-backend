@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, UnauthorizedException, ForbiddenException } from '@nestjs/common';
+import { ConflictException, Injectable, UnauthorizedException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { hash, compare } from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
@@ -56,6 +56,13 @@ export class AuthService {
     if (dto.listingType === 'AGENCY' && !dto.agencyName?.trim()) {
       throw new ConflictException('Agency name is required for an agency account');
     }
+
+    const selectedArea = await this.prisma.area.findUnique({
+      where: { id: dto.areaId },
+      include: { county: true },
+    });
+    if (!selectedArea) throw new NotFoundException('Selected area was not found. Search and select an area from the directory.');
+
     const role = dto.listingType === 'AGENCY' ? 'AGENCY_ADMIN' : 'MODEL';
     const updated = await this.prisma.$transaction(async (tx) => {
       await tx.modelProfile.create({
@@ -67,7 +74,7 @@ export class AuthService {
           age: dto.age, heightCm: dto.heightCm, weightKg: dto.weightKg,
           bodyType: dto.bodyType?.trim() || null, nationality: dto.nationality?.trim() || null,
           phone: dto.phone.trim(), whatsapp: dto.whatsapp?.trim() || null,
-          county: dto.county.trim(), area: dto.area.trim(),
+          areaId: selectedArea.id, county: selectedArea.county.name, area: selectedArea.name,
           services: dto.services || [], workingDays: dto.workingDays || [],
           workingHours: dto.workingHours?.trim() || null,
           profilePhotoUrl: dto.profilePhotoUrl?.trim() || null,
@@ -75,13 +82,13 @@ export class AuthService {
       });
       if (dto.listingType === 'AGENCY') {
         const name = dto.agencyName!.trim();
-        const baseSlug = name.toLowerCase().normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70) || 'agency';
+        const baseSlug = name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70) || 'agency';
         await tx.agency.create({
           data: {
             name, slug: `${baseSlug}-${id.slice(-6)}`,
             description: dto.agencyDescription?.trim() || dto.description?.trim() || null,
             phone: dto.phone.trim(), email: dto.agencyEmail?.trim().toLowerCase() || user.email,
-            county: dto.county.trim(), area: dto.area.trim(), ownerId: id,
+            areaId: selectedArea.id, county: selectedArea.county.name, area: selectedArea.name, ownerId: id,
           },
         });
       }
