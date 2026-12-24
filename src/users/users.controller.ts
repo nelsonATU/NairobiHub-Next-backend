@@ -11,7 +11,13 @@ import { UpdateRoleDto } from './dto/update-role.dto';
 export class UsersController {
   constructor(private readonly auth: AuthService) {}
 
-  @Get()\n  @Roles(UserRole.SUPER_ADMIN)\n  listUsers() {\n    return this.auth.listUsers();\n  }\n\n  @Patch(':id/role')
+  @Get()
+  @Roles(UserRole.SUPER_ADMIN)
+  listUsers() {
+    return this.auth.listUsers();
+  }
+
+  @Patch(':id/role')
   @Roles(UserRole.SUPER_ADMIN)
   updateRole(@Param('id') id: string, @Body() dto: UpdateRoleDto) {
     return this.auth.updateRole(id, dto.role);
