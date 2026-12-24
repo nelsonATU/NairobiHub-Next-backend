@@ -24,7 +24,7 @@ export class AuthService {
     if (existing) throw new ConflictException('An account with this email already exists');
     const passwordHash = await hash(dto.password, 12);
     const user = await this.prisma.user.create({
-      data: { email, displayName: dto.name.trim(), phone: dto.phone?.trim() || null, passwordHash, role: 'USER' },
+      data: { email, displayName: dto.name.trim(), phone: dto.phone?.trim() || null, passwordHash, role: email === process.env.INITIAL_SUPER_ADMIN_EMAIL?.trim().toLowerCase() ? 'SUPER_ADMIN' : 'USER' },
     });
     return this.issueSession(user);
   }
