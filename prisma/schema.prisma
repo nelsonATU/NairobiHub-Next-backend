@@ -8,13 +8,45 @@ datasource db {
   directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
-enum UserRole { USER MODEL AGENCY_ADMIN SUPER_ADMIN }
-enum ListingType { INDEPENDENT AGENCY }
-enum ListingStatus { DRAFT PENDING APPROVED REJECTED SUSPENDED }
-enum Gender { WOMAN MAN TRANSGENDER OTHER }
-enum Orientation { STRAIGHT GAY BISEXUAL OTHER }
-enum Interest { EVERYONE WOMEN MEN TRANSGENDER }
-enum MediaType { IMAGE VIDEO }
+enum UserRole {
+  USER
+  MODEL
+  AGENCY_ADMIN
+  SUPER_ADMIN
+}
+enum ListingType {
+  INDEPENDENT
+  AGENCY
+}
+enum ListingStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+enum Gender {
+  WOMAN
+  MAN
+  TRANSGENDER
+  OTHER
+}
+enum Orientation {
+  STRAIGHT
+  GAY
+  BISEXUAL
+  OTHER
+}
+enum Interest {
+  EVERYONE
+  WOMEN
+  MEN
+  TRANSGENDER
+}
+enum MediaType {
+  IMAGE
+  VIDEO
+}
 
 model County {
   id        String   @id @default(cuid())
