@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { BecomeModelDto } from './dto/become-model.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { CurrentUser } from './decorators/current-user.decorator';
 
@@ -42,8 +43,8 @@ export class AuthController {
   @Post('become-model')
   @HttpCode(HttpStatus.OK)
   @UseGuards(JwtAuthGuard)
-  async becomeModel(@CurrentUser() user: { id: string }) {
-    return { user: await this.auth.becomeModel(user.id) };
+  async becomeModel(@CurrentUser() user: { id: string }, @Body() dto: BecomeModelDto) {
+    return { user: await this.auth.becomeModel(user.id, dto) };
   }
 
   @Post('logout')
