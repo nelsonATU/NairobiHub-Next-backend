@@ -4,6 +4,7 @@ import { hash, compare } from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { BecomeModelDto } from './dto/become-model.dto';
 
 const publicUser = (user: any) => ({
   id: user.id,
@@ -44,12 +45,45 @@ export class AuthService {
     return publicUser(user);
   }
 
-  async becomeModel(id: string) {
-    const user = await this.prisma.user.findUnique({ where: { id } });
+  async becomeModel(id: string, dto: BecomeModelDto) {
+    const user = await this.prisma.user.findUnique({ where: { id }, include: { modelProfile: true } });
     if (!user || !user.isActive) throw new UnauthorizedException('Account is unavailable');
-    if (user.role === 'MODEL') return publicUser(user);
-    if (user.role !== 'USER') throw new ForbiddenException('This account cannot be converted to a model account');
-    const updated = await this.prisma.user.update({ where: { id }, data: { role: 'MODEL' } });
+    if (user.role !== 'USER') throw new ForbiddenException('Only a standard member account can submit a model profile');
+    if (user.modelProfile) throw new ConflictException('A model profile already exists for this account');
+    if (dto.listingType === 'AGENCY' && !dto.agencyName?.trim()) {
+      throw new ConflictException('Agency name is required for an agency account');
+    }
+    const role = dto.listingType === 'AGENCY' ? 'AGENCY_ADMIN' : 'MODEL';
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.modelProfile.create({
+        data: {
+          userId: id, displayName: dto.displayName.trim(),
+          shortDescription: dto.shortDescription?.trim() || null,
+          description: dto.description?.trim() || null, gender: dto.gender,
+          orientation: dto.orientation, interestedIn: dto.interestedIn,
+          age: dto.age, heightCm: dto.heightCm, weightKg: dto.weightKg,
+          bodyType: dto.bodyType?.trim() || null, nationality: dto.nationality?.trim() || null,
+          phone: dto.phone.trim(), whatsapp: dto.whatsapp?.trim() || null,
+          county: dto.county.trim(), area: dto.area.trim(),
+          services: dto.services || [], workingDays: dto.workingDays || [],
+          workingHours: dto.workingHours?.trim() || null,
+          profilePhotoUrl: dto.profilePhotoUrl?.trim() || null,
+        },
+      });
+      if (dto.listingType === 'AGENCY') {
+        const name = dto.agencyName!.trim();
+        const baseSlug = name.toLowerCase().normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70) || 'agency';
+        await tx.agency.create({
+          data: {
+            name, slug: `${baseSlug}-${id.slice(-6)}`,
+            description: dto.agencyDescription?.trim() || dto.description?.trim() || null,
+            phone: dto.phone.trim(), email: dto.agencyEmail?.trim().toLowerCase() || user.email,
+            county: dto.county.trim(), area: dto.area.trim(), ownerId: id,
+          },
+        });
+      }
+      return tx.user.update({ where: { id }, data: { role } });
+    });
     return publicUser(updated);
   }
 
