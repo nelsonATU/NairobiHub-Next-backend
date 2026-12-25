@@ -1,0 +1,224 @@
+import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+
+function mpesaPhone(value: string) {
+  const digits = String(value || '').replace(/\\D/g, '');
+  if (digits.startsWith('254') && digits.length === 12) return digits;
+  if (digits.startsWith('0') && digits.length === 10) return '254' + digits.slice(1);
+  if (digits.startsWith('7') && digits.length === 9) return '254' + digits;
+  if (digits.startsWith('1') && digits.length === 9) return '254' + digits;
+  throw new BadRequestException('Enter a valid Kenyan M-Pesa phone number.');
+}
+
+function mpesaTimestamp() {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).format(new Date()).replace(/\\D/g, '');
+}
+
+@Injectable()
+export class SubscriptionsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async listPlans(activeOnly = true) {
+    return this.prisma.advertPlan.findMany({
+      where: activeOnly ? { isActive: true } : undefined,
+      orderBy: [{ sortOrder: 'asc' }, { priceKsh: 'asc' }],
+    });
+  }
+
+  async createPlan(body: any) {
+    const data = this.validatePlan(body);
+    const slug = String(body.slug || body.name).toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    return this.prisma.advertPlan.create({ data: { ...data, slug } });
+  }
+
+  async updatePlan(id: string, body: any) {
+    const current = await this.prisma.advertPlan.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('Advert plan not found.');
+    const data = this.validatePlan(body, true);
+    return this.prisma.advertPlan.update({ where: { id }, data });
+  }
+
+  private validatePlan(body: any, partial = false) {
+    const data: any = {};
+    const numeric = ['priceKsh', 'durationDays', 'maxActiveAdverts', 'maxGalleryImages', 'maxVideos', 'priority', 'sortOrder'];
+    for (const key of numeric) {
+      if (body[key] === undefined && partial) continue;
+      const value = Number(body[key]);
+      if (!Number.isInteger(value) || value < (key === 'priceKsh' || key === 'priority' || key === 'sortOrder' ? 0 : 1)) {
+        throw new BadRequestException(`${key} must be a valid non-negative/positive whole number.`);
+      }
+      data[key] = value;
+    }
+    for (const key of ['name', 'description']) {
+      if (body[key] !== undefined) data[key] = body[key] === null ? null : String(body[key]).trim();
+      else if (!partial && key === 'name') throw new BadRequestException('Plan name is required.');
+    }
+    for (const key of ['featuredPlacement', 'isActive']) if (body[key] !== undefined) data[key] = Boolean(body[key]);
+    if (body.features !== undefined) {
+      if (!Array.isArray(body.features) || body.features.some((item: any) => typeof item !== 'string')) {
+        throw new BadRequestException('Plan features must be a list of text values.');
+      }
+      data.features = body.features;
+    }
+    if (body.slug !== undefined) data.slug = String(body.slug).toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    return data;
+  }
+
+  async checkout(userId: string, body: any) {
+    const [listing, plan] = await Promise.all([
+      this.prisma.listing.findFirst({ where: { id: body.listingId, ownerId: userId } }),
+      this.prisma.advertPlan.findFirst({ where: { id: body.planId, isActive: true } }),
+    ]);
+    if (!listing) throw new NotFoundException('Advert not found in your account.');
+    if (!plan) throw new NotFoundException('This subscription plan is unavailable.');
+    const phoneNumber = mpesaPhone(body.phoneNumber || listing.phone);
+    const credentials = this.mpesaConfig();
+    const subscription = await this.prisma.advertSubscription.create({
+      data: {
+        listingId: listing.id, planId: plan.id, status: 'PENDING_PAYMENT',
+        payments: { create: { amountKsh: plan.priceKsh, phoneNumber, provider: 'MPESA' } },
+      },
+      include: { payments: true },
+    });
+    const payment = subscription.payments[0];
+    try {
+      const token = await this.getMpesaToken(credentials);
+      const timestamp = mpesaTimestamp();
+      const password = Buffer.from(`${credentials.shortcode}${credentials.passkey}${timestamp}`).toString('base64');
+      const endpoint = credentials.environment === 'production'
+        ? 'https://api.safaricom.co.ke/mpesa/stkpush/v1/processrequest'
+        : 'https://sandbox.safaricom.co.ke/mpesa/stkpush/v1/processrequest';
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          BusinessShortCode: credentials.shortcode, Password: password, Timestamp: timestamp,
+          TransactionType: 'CustomerPayBillOnline', Amount: plan.priceKsh, PartyA: phoneNumber,
+          PartyB: credentials.shortcode, PhoneNumber: phoneNumber, CallBackURL: credentials.callbackUrl,
+          AccountReference: (process.env.MPESA_ACCOUNT_REFERENCE || 'NAIROBIHUB').slice(0, 12),
+          TransactionDesc: `Advert ${plan.name}`.slice(0, 13),
+        }),
+      });
+      const result: any = await response.json();
+      if (!response.ok || result.ResponseCode !== '0' || !result.CheckoutRequestID) {
+        throw new Error(result.errorMessage || result.ResponseDescription || 'M-Pesa could not start the payment.');
+      }
+      await this.prisma.advertPayment.update({
+        where: { id: payment.id },
+        data: { checkoutRequestId: result.CheckoutRequestID, merchantRequestId: result.MerchantRequestID || null },
+      });
+      return {
+        subscriptionId: subscription.id, paymentStatus: 'PENDING',
+        message: 'A payment prompt has been sent to your phone. Enter your M-Pesa PIN to complete payment.',
+        checkoutRequestId: result.CheckoutRequestID,
+      };
+    } catch (error: any) {
+      await this.prisma.advertPayment.update({
+        where: { id: payment.id }, data: { status: 'FAILED', resultDescription: error.message || 'Payment initiation failed.' },
+      });
+      await this.prisma.advertSubscription.update({ where: { id: subscription.id }, data: { status: 'CANCELLED' } });
+      if (error instanceof BadRequestException) throw error;
+      throw new ServiceUnavailableException(error.message || 'M-Pesa payment could not be started. Try again later.');
+    }
+  }
+
+  private mpesaConfig() {
+    const config = {
+      consumerKey: process.env.MPESA_CONSUMER_KEY || '',
+      consumerSecret: process.env.MPESA_CONSUMER_SECRET || '',
+      shortcode: process.env.MPESA_SHORTCODE || '',
+      passkey: process.env.MPESA_PASSKEY || '',
+      callbackUrl: process.env.MPESA_CALLBACK_URL || '',
+      callbackToken: process.env.MPESA_CALLBACK_TOKEN || '',
+      environment: process.env.MPESA_ENVIRONMENT || 'sandbox',
+    };
+    if (Object.values(config).some((value) => !value)) {
+      throw new ServiceUnavailableException('M-Pesa checkout is not configured yet. Add the Daraja API credentials and callback settings.');
+    }
+    return config;
+  }
+
+  private async getMpesaToken(config: ReturnType<SubscriptionsService['mpesaConfig']>) {
+    const base = config.environment === 'production' ? 'https://api.safaricom.co.ke' : 'https://sandbox.safaricom.co.ke';
+    const auth = Buffer.from(`${config.consumerKey}:${config.consumerSecret}`).toString('base64');
+    const response = await fetch(`${base}/oauth/v1/generate?grant_type=client_credentials`, {
+      headers: { Authorization: `Basic ${auth}` },
+    });
+    const result: any = await response.json();
+    if (!response.ok || !result.access_token) throw new ServiceUnavailableException('Unable to authenticate with M-Pesa.');
+    return result.access_token as string;
+  }
+
+  async handleMpesaCallback(token: string, body: any) {
+    const expected = process.env.MPESA_CALLBACK_TOKEN;
+    if (!expected || token !== expected) throw new BadRequestException('Invalid callback token.');
+    const callback = body?.Body?.stkCallback;
+    if (!callback?.CheckoutRequestID) throw new BadRequestException('Invalid M-Pesa callback payload.');
+    const payment = await this.prisma.advertPayment.findUnique({
+      where: { checkoutRequestId: callback.CheckoutRequestID },
+      include: { subscription: { include: { plan: true, listing: true } } },
+    });
+    if (!payment || payment.status !== 'PENDING') return { ResultCode: 0, ResultDesc: 'Callback acknowledged.' };
+    const metadata = callback.CallbackMetadata?.Item || [];
+    const amount = Number(metadata.find((item: any) => item.Name === 'Amount')?.Value || 0);
+    const receipt = metadata.find((item: any) => item.Name === 'MpesaReceiptNumber')?.Value || null;
+    if (Number(callback.ResultCode) !== 0 || amount !== payment.amountKsh) {
+      await this.prisma.advertPayment.update({
+        where: { id: payment.id },
+        data: { status: 'FAILED', resultCode: Number(callback.ResultCode), resultDescription: callback.ResultDesc || 'Payment failed.' },
+      });
+      return { ResultCode: 0, ResultDesc: 'Callback acknowledged.' };
+    }
+    const startsAt = new Date();
+    const expiresAt = new Date(startsAt.getTime() + payment.subscription.plan.durationDays * 86400000);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.advertPayment.update({
+        where: { id: payment.id },
+        data: { status: 'SUCCESS', resultCode: 0, resultDescription: callback.ResultDesc || 'Payment successful.', mpesaReceiptNumber: receipt, paidAt: startsAt },
+      });
+      await tx.advertSubscription.update({
+        where: { id: payment.subscriptionId },
+        data: { status: 'ACTIVE', startsAt, expiresAt },
+      });
+      await tx.listing.update({
+        where: { id: payment.subscription.listingId },
+        data: { isPublished: payment.subscription.listing.status === 'APPROVED' },
+      });
+    });
+    return { ResultCode: 0, ResultDesc: 'Callback acknowledged.' };
+  }
+
+  async expireDueSubscriptions() {
+    const now = new Date();
+    const due = await this.prisma.advertSubscription.findMany({
+      where: { status: 'ACTIVE', expiresAt: { lte: now } },
+      select: { id: true, listingId: true },
+    });
+    if (!due.length) return 0;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.advertSubscription.updateMany({
+        where: { id: { in: due.map((item) => item.id) } },
+        data: { status: 'EXPIRED' },
+      });
+      for (const listingId of [...new Set(due.map((item) => item.listingId))]) {
+        const stillActive = await tx.advertSubscription.count({
+          where: { listingId, status: 'ACTIVE', expiresAt: { gt: now } },
+        });
+        if (!stillActive) await tx.listing.update({ where: { id: listingId }, data: { isPublished: false } });
+      }
+    });
+    return due.length;
+  }
+
+  async getMySubscriptions(userId: string) {
+    await this.expireDueSubscriptions();
+    return this.prisma.advertSubscription.findMany({
+      where: { listing: { ownerId: userId } },
+      include: { plan: true, payments: { orderBy: { createdAt: 'desc' }, take: 1 } },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+}
