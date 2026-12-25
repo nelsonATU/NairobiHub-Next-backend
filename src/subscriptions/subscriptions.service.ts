@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { Buffer } from 'node:buffer';
 import { PrismaService } from '../prisma/prisma.service';
 
 function mpesaPhone(value: string) {
@@ -47,7 +48,7 @@ export class SubscriptionsService {
     for (const key of numeric) {
       if (body[key] === undefined && partial) continue;
       const value = Number(body[key]);
-      if (!Number.isInteger(value) || value < (key === 'priceKsh' || key === 'priority' || key === 'sortOrder' ? 0 : 1)) {
+      if (!Number.isInteger(value) || value < (key === 'priority' || key === 'sortOrder' ? 0 : 1)) {
         throw new BadRequestException(`${key} must be a valid non-negative/positive whole number.`);
       }
       data[key] = value;
@@ -141,7 +142,7 @@ export class SubscriptionsService {
     return config;
   }
 
-  private async getMpesaToken(config: ReturnType<SubscriptionsService['mpesaConfig']>) {
+  private async getMpesaToken(config: { consumerKey: string; consumerSecret: string; shortcode: string; passkey: string; callbackUrl: string; callbackToken: string; environment: string }) {
     const base = config.environment === 'production' ? 'https://api.safaricom.co.ke' : 'https://sandbox.safaricom.co.ke';
     const auth = Buffer.from(`${config.consumerKey}:${config.consumerSecret}`).toString('base64');
     const response = await fetch(`${base}/oauth/v1/generate?grant_type=client_credentials`, {
