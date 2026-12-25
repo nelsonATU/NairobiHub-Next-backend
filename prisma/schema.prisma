@@ -47,6 +47,17 @@ enum MediaType {
   IMAGE
   VIDEO
 }
+enum SubscriptionStatus {
+  PENDING_PAYMENT
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
 
 model County {
   id        String   @id @default(cuid())
@@ -176,6 +187,11 @@ model Listing {
   agency           Agency?       @relation(fields: [agencyId], references: [id], onDelete: SetNull)
   media            ListingMedia[]
   favourites       Favourite[]
+  meetingOptions   String[]             @default(["INCALL", "OUTCALL"])
+  incallRate       Int?
+  outcallRate      Int?
+  isPublished      Boolean              @default(false)
+  subscriptions    AdvertSubscription[]
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
 
@@ -193,6 +209,66 @@ model ListingMedia {
   createdAt DateTime  @default(now())
 
   @@index([listingId, sortOrder])
+}
+
+
+model AdvertPlan {
+  id                 String   @id @default(cuid())
+  name               String
+  slug               String   @unique
+  description        String?
+  priceKsh           Int
+  durationDays       Int
+  maxActiveAdverts   Int      @default(1)
+  maxGalleryImages   Int      @default(10)
+  maxVideos          Int      @default(5)
+  featuredPlacement  Boolean  @default(false)
+  priority           Int      @default(0)
+  features           String[] @default([])
+  isActive           Boolean  @default(true)
+  sortOrder          Int      @default(0)
+  subscriptions      AdvertSubscription[]
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([isActive, sortOrder])
+}
+
+model AdvertSubscription {
+  id          String             @id @default(cuid())
+  listingId   String
+  listing     Listing            @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  planId      String
+  plan        AdvertPlan         @relation(fields: [planId], references: [id], onDelete: Restrict)
+  status      SubscriptionStatus @default(PENDING_PAYMENT)
+  startsAt    DateTime?
+  expiresAt   DateTime?
+  payments    AdvertPayment[]
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  @@index([listingId, status, expiresAt])
+  @@index([status, expiresAt])
+}
+
+model AdvertPayment {
+  id                    String        @id @default(cuid())
+  subscriptionId        String
+  subscription          AdvertSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  amountKsh             Int
+  status                PaymentStatus @default(PENDING)
+  provider              String        @default("MPESA")
+  phoneNumber           String
+  checkoutRequestId     String?       @unique
+  merchantRequestId     String?
+  mpesaReceiptNumber    String?       @unique
+  resultCode            Int?
+  resultDescription     String?
+  paidAt                DateTime?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  @@index([subscriptionId, status])
 }
 
 model Favourite {
