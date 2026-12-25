@@ -1,0 +1,5 @@
+ALTER TABLE "ModelProfile"
+  ADD COLUMN "portfolioVideoUrls" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+  ADD COLUMN "meetingOptions" TEXT[] NOT NULL DEFAULT ARRAY['INCALL', 'OUTCALL']::TEXT[],
+  ADD COLUMN "incallRate" INTEGER,
+  ADD COLUMN "outcallRate" INTEGER;
