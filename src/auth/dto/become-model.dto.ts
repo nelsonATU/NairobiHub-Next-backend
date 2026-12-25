@@ -1,4 +1,4 @@
-import { IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUrl, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 export class BecomeModelDto {
   @IsIn(['INDEPENDENT', 'AGENCY']) listingType!: 'INDEPENDENT' | 'AGENCY';
@@ -22,7 +22,9 @@ export class BecomeModelDto {
   @IsOptional() @IsArray() @IsString({ each: true }) services?: string[];
   @IsOptional() @IsArray() @IsString({ each: true }) workingDays?: string[];
   @IsOptional() @IsString() @MaxLength(100) workingHours?: string;
-  @IsOptional() @IsString() @MaxLength(500) profilePhotoUrl?: string;
+  @IsUrl({ protocols: ['https'], require_protocol: true }) @MaxLength(500) profilePhotoUrl!: string;
+  @IsOptional() @IsArray() @IsUrl({ protocols: ['https'], require_protocol: true }, { each: true }) galleryImageUrls?: string[];
+  @IsOptional() @IsUrl({ protocols: ['https'], require_protocol: true }) @MaxLength(500) introVideoUrl?: string;
   @IsOptional() @IsString() @MaxLength(120) agencyName?: string;
   @IsOptional() @IsEmail() @MaxLength(190) agencyEmail?: string;
   @IsOptional() @IsString() @MaxLength(500) agencyDescription?: string;
