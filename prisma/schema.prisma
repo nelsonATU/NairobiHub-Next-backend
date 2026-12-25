@@ -116,6 +116,8 @@ model ModelProfile {
   workingDays      String[]    @default([])
   workingHours     String?
   profilePhotoUrl  String?
+  galleryImageUrls String[]    @default([])
+  introVideoUrl    String?
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
 
