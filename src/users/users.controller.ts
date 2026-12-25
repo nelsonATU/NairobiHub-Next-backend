@@ -7,22 +7,26 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { UpdateRoleDto } from './dto/update-role.dto';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 
 @Controller('users')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class UsersController {
-  constructor(private readonly auth: AuthService, private readonly prisma: PrismaService) {}
+  constructor(private readonly auth: AuthService, private readonly prisma: PrismaService, private readonly subscriptions: SubscriptionsService) {}
 
   @Get('me/listings')
   @Roles(UserRole.MODEL)
   async myListings(@CurrentUser() user: { id: string }) {
+    await this.subscriptions.expireDueSubscriptions();
     const listings = await this.prisma.listing.findMany({
       where: { ownerId: user.id },
       select: {
         id: true, slug: true, name: true, shortDescription: true,
         county: true, area: true, status: true, listingType: true,
         createdAt: true, updatedAt: true,
+        isPublished: true, meetingOptions: true, incallRate: true, outcallRate: true,
         media: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true, type: true } },
+        subscriptions: { include: { plan: true, payments: { orderBy: { createdAt: 'desc' }, take: 1 } }, orderBy: { createdAt: 'desc' }, take: 1 },
       },
       orderBy: { updatedAt: 'desc' },
     });
