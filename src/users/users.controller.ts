@@ -25,7 +25,7 @@ export class UsersController {
         county: true, area: true, status: true, listingType: true,
         createdAt: true, updatedAt: true,
         isPublished: true, meetingOptions: true, incallRate: true, outcallRate: true,
-        media: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true, type: true } },
+        media: { orderBy: { sortOrder: 'asc' }, select: { id: true, url: true, type: true, sortOrder: true } },
         subscriptions: { include: { plan: true, payments: { orderBy: { createdAt: 'desc' }, take: 1 } }, orderBy: { createdAt: 'desc' }, take: 1 },
       },
       orderBy: { updatedAt: 'desc' },
