@@ -47,6 +47,17 @@ enum MediaType {
   IMAGE
   VIDEO
 }
+enum SubscriptionStatus {
+  PENDING_PAYMENT
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
 
 model County {
   id        String   @id @default(cuid())
@@ -176,6 +187,11 @@ model Listing {
   agency           Agency?       @relation(fields: [agencyId], references: [id], onDelete: SetNull)
   media            ListingMedia[]
   favourites       Favourite[]
+  meetingOptions   String[]             @default(["INCALL", "OUTCALL"])
+  incallRate       Int?
+  outcallRate      Int?
+  isPublished      Boolean              @default(false)
+  subscriptions    AdvertSubscription[]
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
 
