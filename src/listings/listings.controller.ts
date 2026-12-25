@@ -1,6 +1,5 @@
-import { Controller, Get, Param, NotFoundException } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, NotFoundException, UseGuards } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { Body, Patch, UseGuards } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -27,14 +26,21 @@ export class ListingsController {
   @Get()
   async listPublished() {
     const now = new Date();
-    return this.prisma.listing.findMany({
+    const listings = await this.prisma.listing.findMany({
       where: {
         status: 'APPROVED',
         isPublished: true,
         subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } },
       },
       include: { media: { orderBy: { sortOrder: 'asc' } }, subscriptions: { where: { status: 'ACTIVE' }, include: { plan: true }, take: 1 } },
-      orderBy: [{ subscriptions: { _count: 'desc' } }, { updatedAt: 'desc' }],
+      orderBy: { updatedAt: 'desc' },
+    });
+    return listings.sort((a, b) => {
+      const ap = a.subscriptions[0]?.plan;
+      const bp = b.subscriptions[0]?.plan;
+      return Number(Boolean(bp?.featuredPlacement)) - Number(Boolean(ap?.featuredPlacement))
+        || (bp?.priority || 0) - (ap?.priority || 0)
+        || b.updatedAt.getTime() - a.updatedAt.getTime();
     });
   }
 
