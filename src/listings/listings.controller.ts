@@ -82,6 +82,13 @@ export class ListingsController {
     const url = typeof body.url === 'string' ? body.url.trim() : '';
     if (!url || !/^https:\/\//i.test(url)) throw new BadRequestException('A valid uploaded media URL is required.');
     if (body.type !== 'IMAGE' && body.type !== 'VIDEO') throw new BadRequestException('Media type must be IMAGE or VIDEO.');
+    let parsedUrl: URL;
+    try { parsedUrl = new URL(url); } catch { throw new BadRequestException('A valid uploaded media URL is required.'); }
+    const expectedFolder = body.type === 'IMAGE' ? 'image' : 'video';
+    if (!parsedUrl.hostname.endsWith('.blob.vercel-storage.com') ||
+        !parsedUrl.pathname.includes(`/model-profiles/${user.id}/${expectedFolder}/`)) {
+      throw new BadRequestException('Media must be uploaded to your own NairobiHub media folder.');
+    }
 
     const listing = await this.prisma.listing.findFirst({
       where: { id, ownerId: user.id },
