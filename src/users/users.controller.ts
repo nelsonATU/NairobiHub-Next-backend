@@ -26,7 +26,7 @@ export class UsersController {
         createdAt: true, updatedAt: true,
         isPublished: true, meetingOptions: true, incallRate: true, outcallRate: true,
         media: { orderBy: { sortOrder: 'asc' }, select: { id: true, url: true, type: true, sortOrder: true } },
-        subscriptions: { include: { plan: true, payments: { orderBy: { createdAt: 'desc' }, take: 1 } }, orderBy: { createdAt: 'desc' }, take: 1 },
+        subscriptions: { include: { plan: true, payments: { orderBy: { createdAt: 'desc' }, take: 1 } }, orderBy: [{ status: 'asc' }, { createdAt: 'desc' }], take: 1 },
       },
       orderBy: { updatedAt: 'desc' },
     });
