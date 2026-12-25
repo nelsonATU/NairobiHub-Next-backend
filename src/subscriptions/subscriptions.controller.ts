@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards, Query, ForbiddenException } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, UseGuards, Query, ForbiddenException, Headers } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -40,8 +40,9 @@ export class SubscriptionsController {
   }
 
   @Get('cron/expire')
-  async expire(@Query('token') token: string) {
-    if (!process.env.SUBSCRIPTION_CRON_SECRET || token !== process.env.SUBSCRIPTION_CRON_SECRET) {
+  async expire(@Headers('authorization') authorization: string) {
+    const secret = process.env.CRON_SECRET || process.env.SUBSCRIPTION_CRON_SECRET;
+    if (!secret || authorization !== `Bearer ${secret}`) {
       throw new ForbiddenException('Invalid cron token.');
     }
     return { expiredSubscriptions: await this.subscriptions.expireDueSubscriptions() };
