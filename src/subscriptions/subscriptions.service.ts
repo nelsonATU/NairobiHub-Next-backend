@@ -188,9 +188,14 @@ export class SubscriptionsService {
       });
       return { ResultCode: 0, ResultDesc: 'Callback acknowledged.' };
     }
-    const startsAt = new Date();
-    const expiresAt = new Date(startsAt.getTime() + payment.subscription.plan.durationDays * 86400000);
+    const now = new Date();
     await this.prisma.$transaction(async (tx) => {
+      const currentActive = await tx.advertSubscription.findFirst({
+        where: { listingId: payment.subscription.listingId, status: 'ACTIVE', expiresAt: { gt: now } },
+        orderBy: { expiresAt: 'desc' },
+      });
+      const startsAt = currentActive?.expiresAt && currentActive.expiresAt > now ? currentActive.expiresAt : now;
+      const expiresAt = new Date(startsAt.getTime() + payment.subscription.plan.durationDays * 86400000);
       await tx.advertSubscription.updateMany({
         where: { listingId: payment.subscription.listingId, status: 'ACTIVE' },
         data: { status: 'CANCELLED' },
