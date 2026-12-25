@@ -176,6 +176,10 @@ export class SubscriptionsService {
     const startsAt = new Date();
     const expiresAt = new Date(startsAt.getTime() + payment.subscription.plan.durationDays * 86400000);
     await this.prisma.$transaction(async (tx) => {
+      await tx.advertSubscription.updateMany({
+        where: { listingId: payment.subscription.listingId, status: 'ACTIVE' },
+        data: { status: 'CANCELLED' },
+      });
       await tx.advertPayment.update({
         where: { id: payment.id },
         data: { status: 'SUCCESS', resultCode: 0, resultDescription: callback.ResultDesc || 'Payment successful.', mpesaReceiptNumber: receipt, paidAt: startsAt },
