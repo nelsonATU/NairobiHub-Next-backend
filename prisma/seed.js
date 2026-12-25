@@ -22,20 +22,37 @@ const services = [
 
 function slugify(value) {
   return value.toLowerCase().normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\\u0300-\\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
 }
 
 async function main() {
   for (const [index, name] of services.entries()) {
-    await prisma.service.upsert({
-      where: { name },
-      update: { isActive: true, sortOrder: index + 1 },
-      create: { name, slug: slugify(name), isActive: true, sortOrder: index + 1 },
+    const slug = slugify(name);
+    const bySlug = await prisma.service.findUnique({ where: { slug } });
+    if (bySlug) {
+      await prisma.service.update({
+        where: { id: bySlug.id },
+        data: { name, isActive: true, sortOrder: index + 1 },
+      });
+      continue;
+    }
+
+    const byName = await prisma.service.findUnique({ where: { name } });
+    if (byName) {
+      await prisma.service.update({
+        where: { id: byName.id },
+        data: { slug, isActive: true, sortOrder: index + 1 },
+      });
+      continue;
+    }
+
+    await prisma.service.create({
+      data: { name, slug, isActive: true, sortOrder: index + 1 },
     });
   }
-  console.log(`Seeded ${services.length} NairobiHub services.`);
+  console.log(`Seeded/reconciled ${services.length} NairobiHub services.`);
 }
 
 main()
