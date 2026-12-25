@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Param, Patch, NotFoundException, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { UserRole } from '@prisma/client';
+import { MediaType, UserRole } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
 
 @Controller('listings')
 export class ListingsController {
@@ -32,7 +33,7 @@ export class ListingsController {
         isPublished: true,
         subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } },
       },
-      include: { media: { orderBy: { sortOrder: 'asc' } }, subscriptions: { where: { status: 'ACTIVE' }, include: { plan: true }, take: 1 } },
+      include: { media: { orderBy: { sortOrder: 'asc' } }, subscriptions: { where: { status: 'ACTIVE', expiresAt: { gt: now } }, include: { plan: true }, take: 1 } },
       orderBy: { updatedAt: 'desc' },
     });
     return listings.sort((a, b) => {
@@ -44,6 +45,86 @@ export class ListingsController {
     });
   }
 
+  // Public video directory: only videos belonging to approved, published adverts
+  // with an unexpired active subscription are returned.
+  @Get('videos')
+  async listPublishedVideos() {
+    const now = new Date();
+    const listings = await this.prisma.listing.findMany({
+      where: {
+        status: 'APPROVED',
+        isPublished: true,
+        subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } },
+        media: { some: { type: MediaType.VIDEO } },
+      },
+      select: {
+        id: true, slug: true, name: true, county: true, area: true,
+        media: { where: { type: MediaType.VIDEO }, orderBy: { sortOrder: 'asc' } },
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+    return listings.flatMap((listing) => listing.media.map((media) => ({
+      id: media.id, url: media.url, listingId: listing.id, slug: listing.slug,
+      name: listing.name, county: listing.county, area: listing.area,
+      createdAt: media.createdAt,
+    })));
+  }
+
+  // Models upload additional media after choosing and activating a plan.
+  // Limits are checked against the active plan on the server, not trusted from the browser.
+  @Post(':id/media')
+  @UseGuards(JwtAuthGuard)
+  async addMedia(
+    @Param('id') id: string,
+    @CurrentUser() user: { id: string },
+    @Body() body: { url: string; type: 'IMAGE' | 'VIDEO' },
+  ) {
+    const url = typeof body.url === 'string' ? body.url.trim() : '';
+    if (!url || !/^https:\/\//i.test(url)) throw new BadRequestException('A valid uploaded media URL is required.');
+    if (body.type !== 'IMAGE' && body.type !== 'VIDEO') throw new BadRequestException('Media type must be IMAGE or VIDEO.');
+
+    const listing = await this.prisma.listing.findFirst({
+      where: { id, ownerId: user.id },
+      include: {
+        subscriptions: {
+          where: { status: 'ACTIVE', expiresAt: { gt: new Date() } },
+          include: { plan: true },
+          orderBy: { expiresAt: 'desc' },
+          take: 1,
+        },
+        media: { select: { type: true, sortOrder: true } },
+      },
+    });
+    if (!listing) throw new NotFoundException('Advert not found in your account.');
+    const activeSubscription = listing.subscriptions[0];
+    if (!activeSubscription) throw new ForbiddenException('An active subscription is required before uploading additional advert media.');
+    const plan = activeSubscription.plan;
+    const imageCount = listing.media.filter((item) => item.type === MediaType.IMAGE).length;
+    const galleryCount = Math.max(0, imageCount - 1); // the first image is the required profile image
+    const videoCount = listing.media.filter((item) => item.type === MediaType.VIDEO).length;
+
+    if (body.type === 'IMAGE' && galleryCount >= plan.maxGalleryImages) {
+      throw new BadRequestException(`Your ${plan.name} plan allows up to ${plan.maxGalleryImages} gallery images. Upgrade your plan to upload more.`);
+    }
+    if (body.type === 'VIDEO' && videoCount >= plan.maxVideos) {
+      throw new BadRequestException(`Your ${plan.name} plan allows up to ${plan.maxVideos} videos. Upgrade your plan to upload more.`);
+    }
+
+    const sortOrder = listing.media.reduce((max, item) => Math.max(max, item.sortOrder), -1) + 1;
+    const media = await this.prisma.listingMedia.create({
+      data: { listingId: listing.id, url, type: body.type, sortOrder },
+    });
+    return {
+      media,
+      usage: {
+        galleryImages: body.type === 'IMAGE' ? galleryCount + 1 : galleryCount,
+        maxGalleryImages: plan.maxGalleryImages,
+        videos: body.type === 'VIDEO' ? videoCount + 1 : videoCount,
+        maxVideos: plan.maxVideos,
+      },
+    };
+  }
+
   @Get(':slug')
   async getPublished(@Param('slug') slug: string) {
     const now = new Date();
@@ -52,7 +133,7 @@ export class ListingsController {
         slug, status: 'APPROVED', isPublished: true,
         subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } },
       },
-      include: { media: { orderBy: { sortOrder: 'asc' } }, subscriptions: { where: { status: 'ACTIVE' }, include: { plan: true }, take: 1 } },
+      include: { media: { orderBy: { sortOrder: 'asc' } }, subscriptions: { where: { status: 'ACTIVE', expiresAt: { gt: now } }, include: { plan: true }, take: 1 } },
     });
     if (!listing) throw new NotFoundException('Advert not found or no longer active.');
     return listing;
