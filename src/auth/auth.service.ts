@@ -98,10 +98,11 @@ export class AuthService {
           meetingOptions, incallRate: dto.incallRate ?? null, outcallRate: dto.outcallRate ?? null,
         },
       });
+      let agencyId: string | null = null;
       if (dto.listingType === 'AGENCY') {
         const name = dto.agencyName!.trim();
-        const baseSlug = name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70) || 'agency';
-        await tx.agency.create({
+        const baseSlug = name.toLowerCase().normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70) || 'agency';
+        const agency = await tx.agency.create({
           data: {
             name, slug: `${baseSlug}-${id.slice(-6)}`,
             description: dto.agencyDescription?.trim() || dto.description?.trim() || null,
@@ -109,7 +110,36 @@ export class AuthService {
             areaId: selectedArea.id, county: selectedArea.county.name, area: selectedArea.name, ownerId: id,
           },
         });
+        agencyId = agency.id;
       }
+
+      const baseListingSlug = dto.displayName.trim().toLowerCase().normalize('NFKD')
+        .replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '').slice(0, 70) || 'advert';
+      await tx.listing.create({
+        data: {
+          slug: `${baseListingSlug}-${id.slice(-6)}`,
+          name: dto.displayName.trim(),
+          shortDescription: dto.shortDescription?.trim() || null,
+          description: dto.description?.trim() || null,
+          listingType: dto.listingType, status: 'PENDING',
+          gender: dto.gender, orientation: dto.orientation, interestedIn: dto.interestedIn,
+          age: dto.age, heightCm: dto.heightCm, weightKg: dto.weightKg,
+          nationality: dto.nationality?.trim() || null,
+          phone: dto.phone.trim(), whatsapp: dto.whatsapp?.trim() || null,
+          county: selectedArea.county.name, area: selectedArea.name,
+          services: selectedServices.map((service) => service.name),
+          workingDays: dto.workingDays || [], workingHours: dto.workingHours?.trim() || null,
+          ownerId: id, agencyId, meetingOptions,
+          incallRate: dto.incallRate ?? null, outcallRate: dto.outcallRate ?? null,
+          isPublished: false,
+          media: { create: [
+            { url: dto.profilePhotoUrl.trim(), type: 'IMAGE', sortOrder: 0 },
+            ...(dto.galleryImageUrls || []).map((url, index) => ({ url, type: 'IMAGE' as const, sortOrder: index + 1 })),
+            ...(dto.portfolioVideoUrls || (dto.introVideoUrl ? [dto.introVideoUrl] : [])).map((url, index) => ({ url, type: 'VIDEO' as const, sortOrder: index })),
+          ] },
+        },
+      });
       return tx.user.update({ where: { id }, data: { role } });
     });
     return publicUser(updated);
