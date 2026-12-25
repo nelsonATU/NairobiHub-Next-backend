@@ -1,0 +1,49 @@
+import { Body, Controller, Get, Param, Patch, Post, UseGuards, Query, ForbiddenException } from '@nestjs/common';
+import { UserRole } from '@prisma/client';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { SubscriptionsService } from './subscriptions.service';
+
+@Controller('subscriptions')
+export class SubscriptionsController {
+  constructor(private readonly subscriptions: SubscriptionsService) {}
+
+  @Get('plans')
+  listPlans() { return this.subscriptions.listPlans(true); }
+
+  @Get('admin/plans')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.SUPER_ADMIN)
+  listAllPlans() { return this.subscriptions.listPlans(false); }
+
+  @Post('admin/plans')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.SUPER_ADMIN)
+  createPlan(@Body() body: any) { return this.subscriptions.createPlan(body); }
+
+  @Patch('admin/plans/:id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.SUPER_ADMIN)
+  updatePlan(@Param('id') id: string, @Body() body: any) { return this.subscriptions.updatePlan(id, body); }
+
+  @Post('checkout')
+  @UseGuards(JwtAuthGuard)
+  checkout(@CurrentUser() user: { id: string }, @Body() body: any) {
+    return this.subscriptions.checkout(user.id, body);
+  }
+
+  @Post('mpesa/callback/:token')
+  mpesaCallback(@Param('token') token: string, @Body() body: any) {
+    return this.subscriptions.handleMpesaCallback(token, body);
+  }
+
+  @Get('cron/expire')
+  async expire(@Query('token') token: string) {
+    if (!process.env.SUBSCRIPTION_CRON_SECRET || token !== process.env.SUBSCRIPTION_CRON_SECRET) {
+      throw new ForbiddenException('Invalid cron token.');
+    }
+    return { expiredSubscriptions: await this.subscriptions.expireDueSubscriptions() };
+  }
+}
