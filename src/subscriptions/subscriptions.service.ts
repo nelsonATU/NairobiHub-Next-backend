@@ -76,6 +76,15 @@ export class SubscriptionsService {
     if (!listing) throw new NotFoundException('Advert not found in your account.');
     if (!plan) throw new NotFoundException('This subscription plan is unavailable.');
     const phoneNumber = mpesaPhone(body.phoneNumber || listing.phone);
+    const activeListingIds = await this.prisma.advertSubscription.findMany({
+      where: { listing: { ownerId: userId }, status: 'ACTIVE', expiresAt: { gt: new Date() } },
+      select: { listingId: true },
+    });
+    const activeCount = new Set(activeListingIds.map((item) => item.listingId)).size;
+    const alreadySubscribed = activeListingIds.some((item) => item.listingId === listing.id);
+    if (!alreadySubscribed && activeCount >= plan.maxActiveAdverts) {
+      throw new BadRequestException(`This plan allows up to ${plan.maxActiveAdverts} active advert(s). Upgrade to a plan with a higher advert limit.`);
+    }
     const credentials = this.mpesaConfig();
     const subscription = await this.prisma.advertSubscription.create({
       data: {
