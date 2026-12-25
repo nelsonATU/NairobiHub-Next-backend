@@ -75,6 +75,12 @@ export class SubscriptionsService {
     ]);
     if (!listing) throw new NotFoundException('Advert not found in your account.');
     if (!plan) throw new NotFoundException('This subscription plan is unavailable.');
+    const media = await this.prisma.listingMedia.findMany({ where: { listingId: listing.id }, select: { type: true } });
+    const galleryCount = media.filter((item) => item.type === 'IMAGE').length;
+    const videoCount = media.filter((item) => item.type === 'VIDEO').length;
+    if (Math.max(0, galleryCount - 1) > plan.maxGalleryImages || videoCount > plan.maxVideos) {
+      throw new BadRequestException(`This plan supports up to ${plan.maxGalleryImages} gallery photos and ${plan.maxVideos} videos. Update your advert media or select a plan with higher limits.`);
+    }
     const phoneNumber = mpesaPhone(body.phoneNumber || listing.phone);
     const activeListingIds = await this.prisma.advertSubscription.findMany({
       where: { listing: { ownerId: userId }, status: 'ACTIVE', expiresAt: { gt: new Date() } },
