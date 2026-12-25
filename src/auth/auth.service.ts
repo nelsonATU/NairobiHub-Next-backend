@@ -63,6 +63,10 @@ export class AuthService {
     });
     if (!selectedArea) throw new NotFoundException('Selected area was not found. Search and select an area from the directory.');
 
+    const meetingOptions = [...new Set(dto.meetingOptions || [])];
+    if (!meetingOptions.length || meetingOptions.some((option) => !["INCALL", "OUTCALL"].includes(option))) {
+      throw new ConflictException("Select at least one meeting option: incalls or outcalls.");
+    }
     const serviceIds = [...new Set(dto.serviceIds || [])];
     const selectedServices = serviceIds.length
       ? await this.prisma.service.findMany({ where: { id: { in: serviceIds }, isActive: true } })
@@ -89,7 +93,9 @@ export class AuthService {
           workingHours: dto.workingHours?.trim() || null,
           profilePhotoUrl: dto.profilePhotoUrl.trim(),
           galleryImageUrls: dto.galleryImageUrls || [],
-          introVideoUrl: dto.introVideoUrl?.trim() || null,
+          introVideoUrl: dto.introVideoUrl?.trim() || dto.portfolioVideoUrls?.[0] || null,
+          portfolioVideoUrls: dto.portfolioVideoUrls || (dto.introVideoUrl ? [dto.introVideoUrl] : []),
+          meetingOptions, incallRate: dto.incallRate ?? null, outcallRate: dto.outcallRate ?? null,
         },
       });
       if (dto.listingType === 'AGENCY') {
