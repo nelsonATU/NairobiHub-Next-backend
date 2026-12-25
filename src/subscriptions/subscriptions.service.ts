@@ -48,7 +48,7 @@ export class SubscriptionsService {
     for (const key of numeric) {
       if (body[key] === undefined && partial) continue;
       const value = Number(body[key]);
-      if (!Number.isInteger(value) || value < (key === 'priority' || key === 'sortOrder' ? 0 : 1)) {
+      if (!Number.isInteger(value) || value < (['priority', 'sortOrder', 'maxGalleryImages', 'maxVideos'].includes(key) ? 0 : 1)) {
         throw new BadRequestException(`${key} must be a valid non-negative/positive whole number.`);
       }
       data[key] = value;
