@@ -118,6 +118,10 @@ model ModelProfile {
   profilePhotoUrl  String?
   galleryImageUrls String[]    @default([])
   introVideoUrl    String?
+  portfolioVideoUrls String[] @default([])
+  meetingOptions   String[]    @default(["INCALL", "OUTCALL"])
+  incallRate       Int?
+  outcallRate      Int?
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
 

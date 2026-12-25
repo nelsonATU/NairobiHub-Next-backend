@@ -22,9 +22,13 @@ export class BecomeModelDto {
   @IsOptional() @IsArray() @IsString({ each: true }) services?: string[];
   @IsOptional() @IsArray() @IsString({ each: true }) workingDays?: string[];
   @IsOptional() @IsString() @MaxLength(100) workingHours?: string;
+  @IsArray() @IsIn(["INCALL", "OUTCALL"], { each: true }) meetingOptions!: ("INCALL" | "OUTCALL")[];
+  @IsOptional() @IsInt() @Min(0) @Max(1000000) incallRate?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(1000000) outcallRate?: number;
   @IsUrl({ protocols: ['https'], require_protocol: true }) @MaxLength(500) profilePhotoUrl!: string;
   @IsOptional() @IsArray() @IsUrl({ protocols: ['https'], require_protocol: true }, { each: true }) galleryImageUrls?: string[];
-  @IsOptional() @IsUrl({ protocols: ['https'], require_protocol: true }) @MaxLength(500) introVideoUrl?: string;
+  @IsOptional() @IsUrl({ protocols: ["https"], require_protocol: true }) @MaxLength(500) introVideoUrl?: string;
+  @IsOptional() @IsArray() @IsUrl({ protocols: ["https"], require_protocol: true }, { each: true }) portfolioVideoUrls?: string[];
   @IsOptional() @IsString() @MaxLength(120) agencyName?: string;
   @IsOptional() @IsEmail() @MaxLength(190) agencyEmail?: string;
   @IsOptional() @IsString() @MaxLength(500) agencyDescription?: string;
