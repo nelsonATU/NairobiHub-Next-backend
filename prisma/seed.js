@@ -52,7 +52,11 @@ async function main() {
       data: { name, slug, isActive: true, sortOrder: index + 1 },
     });
   }
-  console.log(`Seeded/reconciled ${services.length} NairobiHub services.`);
+  await prisma.service.updateMany({
+    where: { name: { notIn: services } },
+    data: { isActive: false },
+  });
+  console.log(`Seeded/reconciled ${services.length} NairobiHub services and disabled legacy options.`);
 }
 
 main()
