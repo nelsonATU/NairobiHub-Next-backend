@@ -87,7 +87,9 @@ export class AuthService {
           serviceRecords: { create: selectedServices.map((service) => ({ serviceId: service.id })) },
           workingDays: dto.workingDays || [],
           workingHours: dto.workingHours?.trim() || null,
-          profilePhotoUrl: dto.profilePhotoUrl?.trim() || null,
+          profilePhotoUrl: dto.profilePhotoUrl.trim(),
+          galleryImageUrls: dto.galleryImageUrls || [],
+          introVideoUrl: dto.introVideoUrl?.trim() || null,
         },
       });
       if (dto.listingType === 'AGENCY') {
