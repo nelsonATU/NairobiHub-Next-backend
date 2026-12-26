@@ -21,8 +21,11 @@ export class UsersController {
     const listings = await this.prisma.listing.findMany({
       where: { ownerId: user.id },
       select: {
-        id: true, slug: true, name: true, shortDescription: true,
+        id: true, slug: true, name: true, shortDescription: true, description: true,
         county: true, area: true, status: true, listingType: true,
+        gender: true, orientation: true, interestedIn: true, age: true,
+        heightCm: true, weightKg: true, nationality: true, phone: true, whatsapp: true,
+        services: true, workingDays: true, workingHours: true,
         createdAt: true, updatedAt: true,
         isPublished: true, meetingOptions: true, incallRate: true, outcallRate: true,
         media: { orderBy: { sortOrder: 'asc' }, select: { id: true, url: true, type: true, sortOrder: true } },
