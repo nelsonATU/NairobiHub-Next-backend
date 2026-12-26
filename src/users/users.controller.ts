@@ -27,7 +27,7 @@ export class UsersController {
       const profile = await this.prisma.modelProfile.findUnique({ where: { userId: user.id } });
       if (profile) {
         const baseSlug = profile.displayName.toLowerCase().normalize('NFKD')
-          .replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-')
+          .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-')
           .replace(/^-|-$/g, '').slice(0, 70) || 'advert';
         await this.prisma.listing.create({
           data: {
