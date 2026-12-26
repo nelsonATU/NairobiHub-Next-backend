@@ -6,6 +6,13 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 
+function planTier(plan: { priority?: number; featuredPlacement?: boolean; slug?: string; name?: string } | null | undefined) {
+  if (!plan) return 'REGULAR';
+  if ((plan.priority ?? 0) >= 2 || /vip/i.test(plan.slug || plan.name || '')) return 'VIP';
+  if ((plan.priority ?? 0) >= 1 || plan.featuredPlacement || /premium|standard/i.test(plan.slug || plan.name || '')) return 'PREMIUM';
+  return 'REGULAR';
+}
+
 @Controller('listings')
 export class ListingsController {
   constructor(private readonly prisma: PrismaService) {}
@@ -36,13 +43,14 @@ export class ListingsController {
       include: { media: { orderBy: { sortOrder: 'asc' } }, subscriptions: { where: { status: 'ACTIVE', expiresAt: { gt: now } }, include: { plan: true }, take: 1 } },
       orderBy: { updatedAt: 'desc' },
     });
-    return listings.sort((a, b) => {
-      const ap = a.subscriptions[0]?.plan;
-      const bp = b.subscriptions[0]?.plan;
-      return Number(Boolean(bp?.featuredPlacement)) - Number(Boolean(ap?.featuredPlacement))
-        || (bp?.priority || 0) - (ap?.priority || 0)
-        || b.updatedAt.getTime() - a.updatedAt.getTime();
-    });
+    return listings
+      .map((listing) => ({ ...listing, subscriptionTier: planTier(listing.subscriptions[0]?.plan) }))
+      .sort((a, b) => {
+        const order = { VIP: 0, PREMIUM: 1, REGULAR: 2 };
+        return order[a.subscriptionTier] - order[b.subscriptionTier]
+          || (b.subscriptions[0]?.plan?.priority || 0) - (a.subscriptions[0]?.plan?.priority || 0)
+          || b.updatedAt.getTime() - a.updatedAt.getTime();
+      });
   }
 
   // Public video directory: only videos belonging to approved, published adverts
@@ -66,6 +74,7 @@ export class ListingsController {
     return listings.flatMap((listing) => listing.media.map((media) => ({
       id: media.id, url: media.url, listingId: listing.id, slug: listing.slug,
       name: listing.name, county: listing.county, area: listing.area,
+      subscriptionTier: 'REGULAR',
       createdAt: media.createdAt,
     })));
   }
@@ -143,6 +152,6 @@ export class ListingsController {
       include: { media: { orderBy: { sortOrder: 'asc' } }, subscriptions: { where: { status: 'ACTIVE', expiresAt: { gt: now } }, include: { plan: true }, take: 1 } },
     });
     if (!listing) throw new NotFoundException('Advert not found or no longer active.');
-    return listing;
+    return { ...listing, subscriptionTier: planTier(listing.subscriptions[0]?.plan) };
   }
 }
