@@ -68,13 +68,14 @@ export class ListingsController {
       select: {
         id: true, slug: true, name: true, county: true, area: true,
         media: { where: { type: MediaType.VIDEO }, orderBy: { sortOrder: 'asc' } },
+        subscriptions: { where: { status: 'ACTIVE', expiresAt: { gt: now } }, include: { plan: true }, take: 1 },
       },
       orderBy: { updatedAt: 'desc' },
     });
     return listings.flatMap((listing) => listing.media.map((media) => ({
       id: media.id, url: media.url, listingId: listing.id, slug: listing.slug,
       name: listing.name, county: listing.county, area: listing.area,
-      subscriptionTier: 'REGULAR',
+      subscriptionTier: planTier(listing.subscriptions[0]?.plan),
       createdAt: media.createdAt,
     })));
   }
