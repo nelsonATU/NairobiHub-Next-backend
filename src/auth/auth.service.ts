@@ -125,6 +125,7 @@ export class AuthService {
           listingType: dto.listingType, status: 'PENDING',
           gender: dto.gender, orientation: dto.orientation, interestedIn: dto.interestedIn,
           age: dto.age, heightCm: dto.heightCm, weightKg: dto.weightKg,
+          bodyType: dto.bodyType?.trim() || null,
           nationality: dto.nationality?.trim() || null,
           phone: dto.phone.trim(), whatsapp: dto.whatsapp?.trim() || null,
           county: selectedArea.county.name, area: selectedArea.name,
