@@ -46,7 +46,7 @@ export class ListingsController {
     return listings
       .map((listing) => ({ ...listing, subscriptionTier: planTier(listing.subscriptions[0]?.plan) }))
       .sort((a, b) => {
-        const order = { VIP: 0, PREMIUM: 1, REGULAR: 2 };
+        const order: Record<string, number> = { VIP: 0, PREMIUM: 1, REGULAR: 2 };
         return order[a.subscriptionTier] - order[b.subscriptionTier]
           || (b.subscriptions[0]?.plan?.priority || 0) - (a.subscriptions[0]?.plan?.priority || 0)
           || b.updatedAt.getTime() - a.updatedAt.getTime();
