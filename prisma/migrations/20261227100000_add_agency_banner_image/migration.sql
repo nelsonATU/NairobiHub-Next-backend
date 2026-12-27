@@ -1,1 +1,1 @@
-ALTER TABLE "Agency" ADD COLUMN "bannerImageUrl" TEXT;\n
+ALTER TABLE "Agency" ADD COLUMN "bannerImageUrl" TEXT;
