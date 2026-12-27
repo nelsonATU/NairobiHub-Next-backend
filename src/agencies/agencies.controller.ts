@@ -10,20 +10,24 @@ export class AgenciesController {
 
   @Post()
   async create(@CurrentUser() user: { id: string }, @Body() body: {
-    name: string; description?: string; phone: string; email?: string; areaId: string;
+    name: string; description?: string; phone: string; email?: string; areaId: string; bannerImageUrl: string;
   }) {
     const account = await this.prisma.user.findUnique({ where: { id: user.id }, include: { agency: true } });
     if (!account || !account.isActive) throw new ForbiddenException('Account is unavailable');
     if (account.agency) throw new ConflictException('This account already manages an agency');
     if (account.role !== 'USER') throw new ForbiddenException('Only a standard account can register an agency');
     if (!body.name?.trim() || !body.phone?.trim() || !body.areaId) throw new ConflictException('Agency name, contact phone and location are required');
+    if (!body.bannerImageUrl?.trim()) throw new ConflictException('Upload an agency banner image before continuing');
+    let bannerUrl: URL;
+    try { bannerUrl = new URL(body.bannerImageUrl); } catch { throw new ConflictException('The agency banner URL is invalid'); }
+    if (bannerUrl.protocol !== 'https:') throw new ConflictException('The agency banner must be uploaded securely');
     const area = await this.prisma.area.findUnique({ where: { id: body.areaId }, include: { county: true } });
     if (!area) throw new NotFoundException('Select a valid area from the location directory');
     const slugBase = body.name.trim().toLowerCase().normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 65) || 'agency';
     const agency = await this.prisma.$transaction(async tx => {
       const created = await tx.agency.create({ data: {
         name: body.name.trim(), slug: slugBase + '-' + user.id.slice(-6),
-        description: body.description?.trim() || null, phone: body.phone.trim(),
+        description: body.description?.trim() || null, bannerImageUrl: body.bannerImageUrl.trim(), phone: body.phone.trim(),
         email: body.email?.trim().toLowerCase() || account.email,
         areaId: area.id, county: area.county.name, area: area.name, ownerId: user.id,
       }});
