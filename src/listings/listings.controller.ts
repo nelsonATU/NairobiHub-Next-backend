@@ -50,6 +50,7 @@ export class ListingsController {
           orderBy: { expiresAt: 'desc' },
           take: 1,
         },
+      },
       orderBy: { updatedAt: 'desc' },
     });
     return listings
