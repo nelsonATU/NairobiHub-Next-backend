@@ -13,6 +13,17 @@ export class LocationsService {
     return { counties };
   }
 
+  async areasByCounty(countySlug: string) {
+    const slug = countySlug.trim();
+    if (!slug) return { areas: [] };
+    const areas = await this.prisma.area.findMany({
+      where: { county: { slug } },
+      select: { id: true, name: true, slug: true },
+      orderBy: { name: 'asc' },
+    });
+    return { areas };
+  }
+
   async searchAreas(query: string) {
     const q = query.trim();
     if (q.length < 2) return { areas: [], message: 'Enter at least 2 characters to search areas.' };
