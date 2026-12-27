@@ -158,6 +158,7 @@ model Agency {
   name        String
   slug        String    @unique
   description String?
+  bannerImageUrl String?
   phone       String?
   email       String?
   county      String?
