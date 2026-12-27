@@ -59,6 +59,19 @@ enum PaymentStatus {
   FAILED
 }
 
+enum AgencyMembershipStatus {
+  PENDING
+  ACTIVE
+  REJECTED
+  SUSPENDED
+  LEFT
+}
+
+enum AgencyMembershipRole {
+  MEMBER
+  MANAGER
+}
+
 model County {
   id        String   @id @default(cuid())
   code      String   @unique
@@ -124,6 +137,7 @@ model ModelProfile {
   areaRecord       Area?       @relation(fields: [areaId], references: [id], onDelete: Restrict)
   services         String[]    @default([])
   serviceRecords   ModelProfileService[]
+  agencyMemberships AgencyMembership[]
   workingDays      String[]    @default([])
   workingHours     String?
   profilePhotoUrl  String?
@@ -153,6 +167,8 @@ model Agency {
   ownerId     String    @unique
   owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   listings    Listing[]
+  memberships AgencyMembership[]
+  subscriptions AgencySubscription[]
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -228,6 +244,7 @@ model AdvertPlan {
   isActive           Boolean  @default(true)
   sortOrder          Int      @default(0)
   subscriptions      AdvertSubscription[]
+  agencySubscriptions AgencySubscription[]
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -307,4 +324,38 @@ model ModelProfileService {
 
   @@id([modelProfileId, serviceId])
   @@index([serviceId])
+}
+
+
+model AgencyMembership {
+  id             String                  @id @default(cuid())
+  agencyId       String
+  modelProfileId String
+  role           AgencyMembershipRole    @default(MEMBER)
+  status         AgencyMembershipStatus  @default(PENDING)
+  invitedById    String?
+  invitedAt      DateTime                @default(now())
+  respondedAt    DateTime?
+  agency         Agency                  @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  modelProfile   ModelProfile             @relation(fields: [modelProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([agencyId, modelProfileId])
+  @@index([modelProfileId, status])
+  @@index([agencyId, status])
+}
+
+model AgencySubscription {
+  id        String             @id @default(cuid())
+  agencyId  String
+  planId    String
+  status    SubscriptionStatus @default(PENDING_PAYMENT)
+  startsAt  DateTime?
+  expiresAt DateTime?
+  agency    Agency             @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  plan      AdvertPlan         @relation(fields: [planId], references: [id], onDelete: Restrict)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  @@index([agencyId, status, expiresAt])
+  @@index([status, expiresAt])
 }
