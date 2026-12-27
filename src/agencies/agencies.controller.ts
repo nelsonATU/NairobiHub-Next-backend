@@ -27,12 +27,40 @@ export class AgenciesController {
   async get(@Param('slug') slug: string) {
     const agency = await this.prisma.agency.findFirst({
       where: { OR: [{ slug }, { id: slug }] },
-      include: {
+      select: {
+        id: true,
+        slug: true,
+        name: true,
+        description: true,
+        county: true,
+        area: true,
         listings: {
-          include: {
-            media: { orderBy: { sortOrder: 'asc' } },
+          select: {
+            id: true,
+            slug: true,
+            name: true,
+            shortDescription: true,
+            description: true,
+            listingType: true,
+            status: true,
+            gender: true,
+            orientation: true,
+            age: true,
+            phone: true,
+            whatsapp: true,
+            county: true,
+            area: true,
+            isPublished: true,
+            createdAt: true,
+            updatedAt: true,
+            media: { select: { id: true, url: true, type: true, sortOrder: true }, orderBy: { sortOrder: 'asc' } },
             subscriptions: {
-              include: { plan: true },
+              select: {
+                status: true,
+                expiresAt: true,
+                updatedAt: true,
+                plan: { select: { name: true, slug: true, featuredPlacement: true, priority: true } },
+              },
               orderBy: { updatedAt: 'desc' },
               take: 1,
             },
