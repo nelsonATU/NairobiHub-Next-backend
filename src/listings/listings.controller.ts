@@ -1,9 +1,17 @@
-import { Body, Controller, Get, Param, Patch, NotFoundException, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { UserRole } from '@prisma/client';
+import { MediaType, UserRole } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+
+function planTier(plan: { priority?: number; featuredPlacement?: boolean; slug?: string; name?: string } | null | undefined) {
+  if (!plan) return 'REGULAR';
+  if ((plan.priority ?? 0) >= 2 || /vip/i.test(plan.slug || plan.name || '')) return 'VIP';
+  if ((plan.priority ?? 0) >= 1 || plan.featuredPlacement || /premium|standard/i.test(plan.slug || plan.name || '')) return 'PREMIUM';
+  return 'REGULAR';
+}
 
 @Controller('listings')
 export class ListingsController {
@@ -25,129 +33,126 @@ export class ListingsController {
 
   @Get()
   async listPublished() {
-    // Explore is an advert directory: show every database advert, including
-    // pending, rejected, suspended, draft, unpaid, and expired adverts.
-    // The card exposes its status so inactive adverts are not mistaken for live ads.
+    const now = new Date();
     const listings = await this.prisma.listing.findMany({
+      where: {
+        status: 'APPROVED',
+        isPublished: true,
+        subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } },
+      },
+      include: { media: { orderBy: { sortOrder: 'asc' } }, subscriptions: { where: { status: 'ACTIVE', expiresAt: { gt: now } }, include: { plan: true }, take: 1 } },
+      orderBy: { updatedAt: 'desc' },
+    });
+    return listings
+      .map((listing) => ({ ...listing, subscriptionTier: planTier(listing.subscriptions[0]?.plan) }))
+      .sort((a, b) => {
+        const order: Record<string, number> = { VIP: 0, PREMIUM: 1, REGULAR: 2 };
+        return order[a.subscriptionTier] - order[b.subscriptionTier]
+          || (b.subscriptions[0]?.plan?.priority || 0) - (a.subscriptions[0]?.plan?.priority || 0)
+          || b.updatedAt.getTime() - a.updatedAt.getTime();
+      });
+  }
+
+  // Public video directory: only videos belonging to approved, published adverts
+  // with an unexpired active subscription are returned.
+  @Get('videos')
+  async listPublishedVideos() {
+    const now = new Date();
+    const listings = await this.prisma.listing.findMany({
+      where: {
+        status: 'APPROVED',
+        isPublished: true,
+        subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } },
+        media: { some: { type: MediaType.VIDEO } },
+      },
+      select: {
+        id: true, slug: true, name: true, county: true, area: true,
+        media: { where: { type: MediaType.VIDEO }, orderBy: { sortOrder: 'asc' } },
+        subscriptions: { where: { status: 'ACTIVE', expiresAt: { gt: now } }, include: { plan: true }, take: 1 },
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+    return listings.flatMap((listing) => listing.media.map((media) => ({
+      id: media.id, url: media.url, listingId: listing.id, slug: listing.slug,
+      name: listing.name, county: listing.county, area: listing.area,
+      subscriptionTier: planTier(listing.subscriptions[0]?.plan),
+      createdAt: media.createdAt,
+    })));
+  }
+
+  // Models upload additional media after choosing and activating a plan.
+  // Limits are checked against the active plan on the server, not trusted from the browser.
+  @Post(':id/media')
+  @UseGuards(JwtAuthGuard)
+  async addMedia(
+    @Param('id') id: string,
+    @CurrentUser() user: { id: string },
+    @Body() body: { url: string; type: 'IMAGE' | 'VIDEO' },
+  ) {
+    const url = typeof body.url === 'string' ? body.url.trim() : '';
+    if (!url || !/^https:\/\//i.test(url)) throw new BadRequestException('A valid uploaded media URL is required.');
+    if (body.type !== 'IMAGE' && body.type !== 'VIDEO') throw new BadRequestException('Media type must be IMAGE or VIDEO.');
+    let parsedUrl: URL;
+    try { parsedUrl = new URL(url); } catch { throw new BadRequestException('A valid uploaded media URL is required.'); }
+    const expectedFolder = body.type === 'IMAGE' ? 'image' : 'video';
+    if (!parsedUrl.hostname.endsWith('.blob.vercel-storage.com') ||
+        !parsedUrl.pathname.includes(`/model-profiles/${user.id}/${expectedFolder}/`)) {
+      throw new BadRequestException('Media must be uploaded to your own NairobiHub media folder.');
+    }
+
+    const listing = await this.prisma.listing.findFirst({
+      where: { id, ownerId: user.id },
       include: {
-        media: { orderBy: { sortOrder: 'asc' } },
         subscriptions: {
+          where: { status: 'ACTIVE', expiresAt: { gt: new Date() } },
           include: { plan: true },
-          orderBy: { updatedAt: 'desc' },
+          orderBy: { expiresAt: 'desc' },
           take: 1,
         },
+        media: { select: { type: true, sortOrder: true } },
       },
-      orderBy: { updatedAt: 'desc' },
     });
+    if (!listing) throw new NotFoundException('Advert not found in your account.');
+    const activeSubscription = listing.subscriptions[0];
+    if (!activeSubscription) throw new ForbiddenException('An active subscription is required before uploading additional advert media.');
+    const plan = activeSubscription.plan;
+    const imageCount = listing.media.filter((item) => item.type === MediaType.IMAGE).length;
+    const galleryCount = Math.max(0, imageCount - 1); // the first image is the required profile image
+    const videoCount = listing.media.filter((item) => item.type === MediaType.VIDEO).length;
 
-    // A model profile can exist before its owner creates or pays for an advert.
-    // Include those profiles in Explore and mark them inactive until an advert
-    // with an eligible subscription exists. Avoid duplicate cards when a user
-    // already has a Listing record.
-    const modelProfiles = await this.prisma.modelProfile.findMany({
-      where: { user: { listings: { none: {} } } },
-      include: {
-        user: { select: { id: true, displayName: true } },
+    if (body.type === 'IMAGE' && galleryCount >= plan.maxGalleryImages) {
+      throw new BadRequestException(`Your ${plan.name} plan allows up to ${plan.maxGalleryImages} gallery images. Upgrade your plan to upload more.`);
+    }
+    if (body.type === 'VIDEO' && videoCount >= plan.maxVideos) {
+      throw new BadRequestException(`Your ${plan.name} plan allows up to ${plan.maxVideos} videos. Upgrade your plan to upload more.`);
+    }
+
+    const sortOrder = listing.media.reduce((max, item) => Math.max(max, item.sortOrder), -1) + 1;
+    const media = await this.prisma.listingMedia.create({
+      data: { listingId: listing.id, url, type: body.type, sortOrder },
+    });
+    return {
+      media,
+      usage: {
+        galleryImages: body.type === 'IMAGE' ? galleryCount + 1 : galleryCount,
+        maxGalleryImages: plan.maxGalleryImages,
+        videos: body.type === 'VIDEO' ? videoCount + 1 : videoCount,
+        maxVideos: plan.maxVideos,
       },
-      orderBy: { updatedAt: 'desc' },
-    });
-
-    const modelProfileCards = modelProfiles.map((profile) => ({
-      id: `model-${profile.id}`,
-      slug: `model-${profile.id}`,
-      name: profile.displayName || profile.user.displayName || 'Model',
-      shortDescription: profile.shortDescription,
-      description: profile.description,
-      listingType: 'INDEPENDENT',
-      status: 'PENDING',
-      isPublished: false,
-      gender: profile.gender,
-      orientation: profile.orientation,
-      interestedIn: profile.interestedIn,
-      age: profile.age,
-      nationality: profile.nationality,
-      phone: profile.phone,
-      whatsapp: profile.whatsapp,
-      county: profile.county,
-      area: profile.area,
-      media: [
-        ...(profile.profilePhotoUrl ? [{ id: `model-photo-${profile.id}`, url: profile.profilePhotoUrl, type: 'IMAGE', sortOrder: 0 }] : []),
-        ...profile.galleryImageUrls.map((url, index) => ({ id: `model-gallery-${profile.id}-${index}`, url, type: 'IMAGE', sortOrder: index + 1 })),
-        ...profile.portfolioVideoUrls.map((url, index) => ({ id: `model-video-${profile.id}-${index}`, url, type: 'VIDEO', sortOrder: index })),
-      ],
-      subscriptions: [],
-      subscriptionTier: 'REGULAR',
-      advertStatus: 'INACTIVE',
-      isModelProfileOnly: true,
-      updatedAt: profile.updatedAt,
-    }));
-
-    return [...listings, ...modelProfileCards].sort((a, b) => {
-      const ap = a.subscriptions[0]?.plan;
-      const bp = b.subscriptions[0]?.plan;
-      return Number(Boolean(bp?.featuredPlacement)) - Number(Boolean(ap?.featuredPlacement))
-        || (bp?.priority || 0) - (ap?.priority || 0)
-        || b.updatedAt.getTime() - a.updatedAt.getTime();
-    });
+    };
   }
 
   @Get(':slug')
   async getPublished(@Param('slug') slug: string) {
-    // Explore intentionally displays inactive adverts too, so the detail route
-    // must resolve them instead of returning 404 for anything not currently paid.
+    const now = new Date();
     const listing = await this.prisma.listing.findFirst({
-      where: { OR: [{ slug }, { id: slug }] },
-      include: {
-        media: { orderBy: { sortOrder: 'asc' } },
-        subscriptions: {
-          include: { plan: true },
-          orderBy: { updatedAt: 'desc' },
-          take: 1,
-        },
+      where: {
+        slug, status: 'APPROVED', isPublished: true,
+        subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } },
       },
+      include: { media: { orderBy: { sortOrder: 'asc' } }, subscriptions: { where: { status: 'ACTIVE', expiresAt: { gt: now } }, include: { plan: true }, take: 1 } },
     });
-    if (listing) return listing;
-
-    // Model profiles without a Listing use the same model-<id> slug as Explore.
-    if (slug.startsWith('model-')) {
-      const profileId = slug.slice('model-'.length);
-      const profile = await this.prisma.modelProfile.findUnique({
-        where: { id: profileId },
-        include: { user: { select: { id: true, displayName: true } } },
-      });
-      if (profile) {
-        return {
-          id: `model-${profile.id}`,
-          slug: `model-${profile.id}`,
-          name: profile.displayName || profile.user.displayName || 'Model',
-          shortDescription: profile.shortDescription,
-          description: profile.description,
-          listingType: 'INDEPENDENT',
-          status: 'PENDING',
-          isPublished: false,
-          gender: profile.gender,
-          orientation: profile.orientation,
-          interestedIn: profile.interestedIn,
-          age: profile.age,
-          nationality: profile.nationality,
-          phone: profile.phone,
-          whatsapp: profile.whatsapp,
-          county: profile.county,
-          area: profile.area,
-          media: [
-            ...(profile.profilePhotoUrl ? [{ id: `model-photo-${profile.id}`, url: profile.profilePhotoUrl, type: 'IMAGE', sortOrder: 0 }] : []),
-            ...profile.galleryImageUrls.map((url, index) => ({ id: `model-gallery-${profile.id}-${index}`, url, type: 'IMAGE', sortOrder: index + 1 })),
-            ...profile.portfolioVideoUrls.map((url, index) => ({ id: `model-video-${profile.id}-${index}`, url, type: 'VIDEO', sortOrder: index })),
-          ],
-          subscriptions: [],
-          subscriptionTier: 'REGULAR',
-          advertStatus: 'INACTIVE',
-          isModelProfileOnly: true,
-          updatedAt: profile.updatedAt,
-        };
-      }
-    }
-
-    throw new NotFoundException('Advert not found.');
+    if (!listing) throw new NotFoundException('Advert not found or no longer active.');
+    return { ...listing, subscriptionTier: planTier(listing.subscriptions[0]?.plan) };
   }
 }
