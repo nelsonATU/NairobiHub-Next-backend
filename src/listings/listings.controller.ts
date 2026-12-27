@@ -33,14 +33,23 @@ export class ListingsController {
 
   @Get()
   async listPublished() {
-    // Return approved adverts even when their subscription is inactive or expired.
-    // The directory labels these adverts INACTIVE instead of hiding them.
+    // Public production directory: only approved, published adverts with a
+    // currently active, unexpired subscription are eligible for display.
+    const now = new Date();
     const listings = await this.prisma.listing.findMany({
-      where: { status: 'APPROVED' },
+      where: {
+        status: 'APPROVED',
+        isPublished: true,
+        subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } },
+      },
       include: {
         media: { orderBy: { sortOrder: 'asc' } },
-        subscriptions: { include: { plan: true }, orderBy: { updatedAt: 'desc' }, take: 1 },
-      },
+        subscriptions: {
+          where: { status: 'ACTIVE', expiresAt: { gt: now } },
+          include: { plan: true },
+          orderBy: { expiresAt: 'desc' },
+          take: 1,
+        },
       orderBy: { updatedAt: 'desc' },
     });
     return listings
