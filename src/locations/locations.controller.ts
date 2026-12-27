@@ -10,6 +10,11 @@ export class LocationsController {
     return this.locations.counties();
   }
 
+  @Get('areas')
+  areas(@Query('county') countySlug = '') {
+    return this.locations.areasByCounty(countySlug);
+  }
+
   @Get('areas/search')
   searchAreas(@Query('q') query = '') {
     return this.locations.searchAreas(query);
