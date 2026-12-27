@@ -93,15 +93,61 @@ export class ListingsController {
 
   @Get(':slug')
   async getPublished(@Param('slug') slug: string) {
-    const now = new Date();
+    // Explore intentionally displays inactive adverts too, so the detail route
+    // must resolve them instead of returning 404 for anything not currently paid.
     const listing = await this.prisma.listing.findFirst({
-      where: {
-        slug, status: 'APPROVED', isPublished: true,
-        subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } },
+      where: { OR: [{ slug }, { id: slug }] },
+      include: {
+        media: { orderBy: { sortOrder: 'asc' } },
+        subscriptions: {
+          include: { plan: true },
+          orderBy: { updatedAt: 'desc' },
+          take: 1,
+        },
       },
-      include: { media: { orderBy: { sortOrder: 'asc' } }, subscriptions: { where: { status: 'ACTIVE' }, include: { plan: true }, take: 1 } },
     });
-    if (!listing) throw new NotFoundException('Advert not found or no longer active.');
-    return listing;
+    if (listing) return listing;
+
+    // Model profiles without a Listing use the same model-<id> slug as Explore.
+    if (slug.startsWith('model-')) {
+      const profileId = slug.slice('model-'.length);
+      const profile = await this.prisma.modelProfile.findUnique({
+        where: { id: profileId },
+        include: { user: { select: { id: true, displayName: true } } },
+      });
+      if (profile) {
+        return {
+          id: `model-${profile.id}`,
+          slug: `model-${profile.id}`,
+          name: profile.displayName || profile.user.displayName || 'Model',
+          shortDescription: profile.shortDescription,
+          description: profile.description,
+          listingType: 'INDEPENDENT',
+          status: 'PENDING',
+          isPublished: false,
+          gender: profile.gender,
+          orientation: profile.orientation,
+          interestedIn: profile.interestedIn,
+          age: profile.age,
+          nationality: profile.nationality,
+          phone: profile.phone,
+          whatsapp: profile.whatsapp,
+          county: profile.county,
+          area: profile.area,
+          media: [
+            ...(profile.profilePhotoUrl ? [{ id: `model-photo-${profile.id}`, url: profile.profilePhotoUrl, type: 'IMAGE', sortOrder: 0 }] : []),
+            ...profile.galleryImageUrls.map((url, index) => ({ id: `model-gallery-${profile.id}-${index}`, url, type: 'IMAGE', sortOrder: index + 1 })),
+            ...profile.portfolioVideoUrls.map((url, index) => ({ id: `model-video-${profile.id}-${index}`, url, type: 'VIDEO', sortOrder: index })),
+          ],
+          subscriptions: [],
+          subscriptionTier: 'REGULAR',
+          advertStatus: 'INACTIVE',
+          isModelProfileOnly: true,
+          updatedAt: profile.updatedAt,
+        };
+      }
+    }
+
+    throw new NotFoundException('Advert not found.');
   }
 }
