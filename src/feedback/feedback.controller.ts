@@ -69,7 +69,7 @@ export class FeedbackController {
   private async publicFeedback(type: TargetType, id: string) {
     await this.target(type, id);
     const where = { ...this.targetWhere(type, id), status: FeedbackStatus.APPROVED };
-    const [comments, reviews] = await Promise.all([
+    const [comments, reviews, aggregate] = await Promise.all([
       this.prisma.listingComment.findMany({
         where: { ...where, parentId: null },
         select: {
@@ -89,15 +89,15 @@ export class FeedbackController {
         orderBy: { createdAt: 'desc' },
         take: 100,
       }),
+      this.prisma.listingReview.aggregate({ where, _avg: { rating: true }, _count: { _all: true } }),
     ]);
-    const ratingTotal = reviews.reduce((sum, review) => sum + review.rating, 0);
     return {
       comments,
       reviews,
       summary: {
-        reviewCount: reviews.length,
-        averageRating: reviews.length ? Math.round((ratingTotal / reviews.length) * 10) / 10 : null,
-        ratingTotal,
+        reviewCount: aggregate._count._all,
+        averageRating: aggregate._avg.rating ? Math.round(aggregate._avg.rating * 10) / 10 : null,
+        ratingTotal: aggregate._avg.rating ? aggregate._avg.rating * aggregate._count._all : 0,
       },
     };
   }
