@@ -39,7 +39,50 @@ export class ListingsController {
       },
       orderBy: { updatedAt: 'desc' },
     });
-    return listings.sort((a, b) => {
+
+    // A model profile can exist before its owner creates or pays for an advert.
+    // Include those profiles in Explore and mark them inactive until an advert
+    // with an eligible subscription exists. Avoid duplicate cards when a user
+    // already has a Listing record.
+    const modelProfiles = await this.prisma.modelProfile.findMany({
+      where: { user: { listings: { none: {} } } },
+      include: {
+        user: { select: { id: true, displayName: true } },
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+
+    const modelProfileCards = modelProfiles.map((profile) => ({
+      id: `model-${profile.id}`,
+      slug: `model-${profile.id}`,
+      name: profile.displayName || profile.user.displayName || 'Model',
+      shortDescription: profile.shortDescription,
+      description: profile.description,
+      listingType: 'INDEPENDENT',
+      status: 'PENDING',
+      isPublished: false,
+      gender: profile.gender,
+      orientation: profile.orientation,
+      interestedIn: profile.interestedIn,
+      age: profile.age,
+      nationality: profile.nationality,
+      phone: profile.phone,
+      whatsapp: profile.whatsapp,
+      county: profile.county,
+      area: profile.area,
+      media: [
+        ...(profile.profilePhotoUrl ? [{ id: `model-photo-${profile.id}`, url: profile.profilePhotoUrl, type: 'IMAGE', sortOrder: 0 }] : []),
+        ...profile.galleryImageUrls.map((url, index) => ({ id: `model-gallery-${profile.id}-${index}`, url, type: 'IMAGE', sortOrder: index + 1 })),
+        ...profile.portfolioVideoUrls.map((url, index) => ({ id: `model-video-${profile.id}-${index}`, url, type: 'VIDEO', sortOrder: index })),
+      ],
+      subscriptions: [],
+      subscriptionTier: 'REGULAR',
+      advertStatus: 'INACTIVE',
+      isModelProfileOnly: true,
+      updatedAt: profile.updatedAt,
+    }));
+
+    return [...listings, ...modelProfileCards].sort((a, b) => {
       const ap = a.subscriptions[0]?.plan;
       const bp = b.subscriptions[0]?.plan;
       return Number(Boolean(bp?.featuredPlacement)) - Number(Boolean(ap?.featuredPlacement))
