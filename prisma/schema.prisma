@@ -72,6 +72,19 @@ enum AgencyMembershipRole {
   MANAGER
 }
 
+enum FeedbackStatus {
+  PENDING
+  APPROVED
+  HIDDEN
+  REJECTED
+}
+
+enum FeedbackReportStatus {
+  OPEN
+  REVIEWED
+  DISMISSED
+}
+
 model County {
   id        String   @id @default(cuid())
   code      String   @unique
@@ -170,6 +183,8 @@ model Agency {
   listings    Listing[]
   memberships AgencyMembership[]
   subscriptions AgencySubscription[]
+  comments     ListingComment[]
+  reviews      ListingReview[]
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -210,6 +225,8 @@ model Listing {
   outcallRate      Int?
   isPublished      Boolean              @default(false)
   subscriptions    AdvertSubscription[]
+  comments         ListingComment[]
+  reviews          ListingReview[]
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
 
@@ -360,4 +377,70 @@ model AgencySubscription {
 
   @@index([agencyId, status, expiresAt])
   @@index([status, expiresAt])
+}
+
+
+model ListingComment {
+  id             String         @id @default(cuid())
+  listingId      String?
+  agencyId       String?
+  listing        Listing?       @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  agency         Agency?        @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  parentId       String?
+  parent         ListingComment? @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies        ListingComment[] @relation("CommentReplies")
+  authorName     String
+  authorEmail    String?
+  content        String         @db.VarChar(1500)
+  isOwnerReply   Boolean        @default(false)
+  status         FeedbackStatus @default(PENDING)
+  authorIpHash   String?
+  reports        FeedbackReport[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([listingId, status, createdAt])
+  @@index([agencyId, status, createdAt])
+  @@index([parentId, createdAt])
+  @@index([authorIpHash, createdAt])
+}
+
+model ListingReview {
+  id             String         @id @default(cuid())
+  listingId      String?
+  agencyId       String?
+  listing        Listing?       @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  agency         Agency?        @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  authorName     String
+  authorEmail    String?
+  rating         Int
+  title          String?        @db.VarChar(100)
+  content        String         @db.VarChar(1500)
+  status         FeedbackStatus @default(PENDING)
+  authorIpHash   String?
+  reports        FeedbackReport[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([listingId, status, createdAt])
+  @@index([agencyId, status, createdAt])
+  @@index([authorIpHash, createdAt])
+}
+
+model FeedbackReport {
+  id             String                @id @default(cuid())
+  commentId      String?
+  reviewId       String?
+  comment        ListingComment?       @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  review         ListingReview?        @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  reporterName   String?
+  reporterEmail  String?
+  reason         String                @db.VarChar(500)
+  reporterIpHash String?
+  status         FeedbackReportStatus  @default(OPEN)
+  createdAt      DateTime              @default(now())
+
+  @@index([commentId, status])
+  @@index([reviewId, status])
+  @@index([reporterIpHash, createdAt])
 }
