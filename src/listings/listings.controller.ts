@@ -25,14 +25,18 @@ export class ListingsController {
 
   @Get()
   async listPublished() {
-    const now = new Date();
+    // Explore is an advert directory: show every database advert, including
+    // pending, rejected, suspended, draft, unpaid, and expired adverts.
+    // The card exposes its status so inactive adverts are not mistaken for live ads.
     const listings = await this.prisma.listing.findMany({
-      where: {
-        status: 'APPROVED',
-        isPublished: true,
-        subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } },
+      include: {
+        media: { orderBy: { sortOrder: 'asc' } },
+        subscriptions: {
+          include: { plan: true },
+          orderBy: { updatedAt: 'desc' },
+          take: 1,
+        },
       },
-      include: { media: { orderBy: { sortOrder: 'asc' } }, subscriptions: { where: { status: 'ACTIVE' }, include: { plan: true }, take: 1 } },
       orderBy: { updatedAt: 'desc' },
     });
     return listings.sort((a, b) => {
