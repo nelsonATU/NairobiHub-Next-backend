@@ -190,6 +190,7 @@ model Listing {
   age              Int?
   heightCm         Int?
   weightKg         Int?
+  bodyType         String?
   nationality      String?
   phone            String
   whatsapp         String?
