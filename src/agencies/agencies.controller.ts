@@ -1,0 +1,83 @@
+import { Body, ConflictException, Controller, ForbiddenException, Get, NotFoundException, Param, Post, UseGuards } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+
+@Controller('agencies')
+@UseGuards(JwtAuthGuard)
+export class AgenciesController {
+  constructor(private readonly prisma: PrismaService) {}
+
+  @Post()
+  async create(@CurrentUser() user: { id: string }, @Body() body: {
+    name: string; description?: string; phone: string; email?: string; areaId: string; bannerImageUrl: string;
+  }) {
+    const account = await this.prisma.user.findUnique({ where: { id: user.id }, include: { agency: true } });
+    if (!account || !account.isActive) throw new ForbiddenException('Account is unavailable');
+    if (account.agency) throw new ConflictException('This account already manages an agency');
+    if (account.role !== 'USER') throw new ForbiddenException('Only a standard account can register an agency');
+    if (!body.name?.trim() || !body.phone?.trim() || !body.areaId) throw new ConflictException('Agency name, contact phone and location are required');
+    if (!body.bannerImageUrl?.trim()) throw new ConflictException('Upload an agency banner image before continuing');
+    let bannerUrl: URL;
+    try { bannerUrl = new URL(body.bannerImageUrl); } catch { throw new ConflictException('The agency banner URL is invalid'); }
+    if (bannerUrl.protocol !== 'https:') throw new ConflictException('The agency banner must be uploaded securely');
+    const area = await this.prisma.area.findUnique({ where: { id: body.areaId }, include: { county: true } });
+    if (!area) throw new NotFoundException('Select a valid area from the location directory');
+    const slugBase = body.name.trim().toLowerCase().normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 65) || 'agency';
+    const agency = await this.prisma.$transaction(async tx => {
+      const created = await tx.agency.create({ data: {
+        name: body.name.trim(), slug: slugBase + '-' + user.id.slice(-6),
+        description: body.description?.trim() || null, bannerImageUrl: body.bannerImageUrl.trim(), phone: body.phone.trim(),
+        email: body.email?.trim().toLowerCase() || account.email,
+        areaId: area.id, county: area.county.name, area: area.name, ownerId: user.id,
+      }});
+      await tx.user.update({ where: { id: user.id }, data: { role: 'AGENCY_ADMIN' } });
+      return created;
+    });
+    return { agency, message: 'Agency created. You can now invite existing model profiles to join.' };
+  }
+
+  @Get('mine')
+  async mine(@CurrentUser() user: { id: string }) {
+    const agency = await this.prisma.agency.findUnique({
+      where: { ownerId: user.id },
+      include: { memberships: { include: { modelProfile: { select: { id: true, displayName: true, profilePhotoUrl: true, county: true, area: true } } } } },
+    });
+    if (!agency) throw new NotFoundException('No agency is associated with this account');
+    return { agency };
+  }
+
+  @Post(':agencyId/invitations')
+  async invite(@CurrentUser() user: { id: string }, @Param('agencyId') agencyId: string, @Body() body: { modelProfileId: string }) {
+    const agency = await this.prisma.agency.findUnique({ where: { id: agencyId } });
+    if (!agency) throw new NotFoundException('Agency not found');
+    if (agency.ownerId !== user.id) throw new ForbiddenException('Only the agency owner can invite members');
+    const profile = await this.prisma.modelProfile.findUnique({ where: { id: body.modelProfileId } });
+    if (!profile) throw new NotFoundException('Model profile not found');
+    const existing = await this.prisma.agencyMembership.findFirst({
+      where: { modelProfileId: profile.id, status: { in: ['PENDING', 'ACTIVE'] } },
+    });
+    if (existing) throw new ConflictException('This profile already has a pending or active agency membership');
+    const membership = await this.prisma.agencyMembership.upsert({
+      where: { agencyId_modelProfileId: { agencyId, modelProfileId: profile.id } },
+      create: { agencyId, modelProfileId: profile.id, invitedById: user.id, status: 'PENDING' },
+      update: { invitedById: user.id, status: 'PENDING', invitedAt: new Date(), respondedAt: null },
+    });
+    return { membership, message: 'Invitation created. The profile owner must accept before the agency relationship becomes active.' };
+  }
+
+  @Post('memberships/:membershipId/respond')
+  async respond(@CurrentUser() user: { id: string }, @Param('membershipId') membershipId: string, @Body() body: { accept: boolean }) {
+    const membership = await this.prisma.agencyMembership.findUnique({
+      where: { id: membershipId }, include: { modelProfile: true },
+    });
+    if (!membership) throw new NotFoundException('Invitation not found');
+    if (membership.modelProfile.userId !== user.id) throw new ForbiddenException('Only the profile owner can respond to this invitation');
+    if (membership.status !== 'PENDING') throw new ConflictException('This invitation is no longer pending');
+    const updated = await this.prisma.agencyMembership.update({
+      where: { id: membershipId },
+      data: { status: body.accept ? 'ACTIVE' : 'REJECTED', respondedAt: new Date() },
+    });
+    return { membership: updated };
+  }
+}
