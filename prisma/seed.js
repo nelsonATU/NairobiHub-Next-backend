@@ -60,6 +60,42 @@ async function main() {
     where: { name: { notIn: services } },
     data: { isActive: false },
   });
+
+  // Starter catalogue: create defaults only when missing. Admin-edited prices and
+  // limits are deliberately preserved on subsequent deployments/seeds.
+  const plans = [
+    {
+      name: "Starter", slug: "starter", description: "Entry-level advert visibility for one listing.",
+      priceKsh: 500, durationDays: 30, maxActiveAdverts: 1,
+      maxGalleryImages: 5, maxVideos: 1, featuredPlacement: false,
+      priority: 0, sortOrder: 1,
+      features: ["30-day subscription", "1 active advert", "5 gallery photos", "1 video"],
+    },
+    {
+      name: "Standard", slug: "standard", description: "More media capacity for a growing advert.",
+      priceKsh: 1000, durationDays: 30, maxActiveAdverts: 1,
+      maxGalleryImages: 10, maxVideos: 3, featuredPlacement: false,
+      priority: 1, sortOrder: 2,
+      features: ["30-day subscription", "1 active advert", "10 gallery photos", "3 videos"],
+    },
+    {
+      name: "Premium", slug: "premium", description: "Higher media limits and featured placement.",
+      priceKsh: 2000, durationDays: 30, maxActiveAdverts: 3,
+      maxGalleryImages: 20, maxVideos: 5, featuredPlacement: true,
+      priority: 2, sortOrder: 3,
+      features: ["30-day subscription", "Up to 3 active adverts", "20 gallery photos", "5 videos", "Featured placement"],
+    },
+  ];
+
+  for (const plan of plans) {
+    await prisma.advertPlan.upsert({
+      where: { slug: plan.slug },
+      create: { ...plan, isActive: true },
+      update: {},
+    });
+  }
+  console.log(`Ensured ${plans.length} default advert subscription plans exist.`);
+
   console.log(`Seeded/reconciled ${services.length} NairobiHub services and disabled legacy options.`);
 }
 main()
