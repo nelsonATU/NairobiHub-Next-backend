@@ -151,7 +151,7 @@ export class AgenciesController {
         media: { create: [
           { url: body.profilePhotoUrl, type: 'IMAGE', sortOrder: 0 },
           ...gallery.map((url, index) => ({ url, type: 'IMAGE' as const, sortOrder: index + 1 })),
-          ...videos.map((url, index) => ({ url, type: 'VIDEO' as const, sortOrder: index })),
+          ...videos.map((url, index) => ({ url, type: 'VIDEO' as const, sortOrder: gallery.length + index + 1 })),
         ] },
       },
       include: { media: { orderBy: { sortOrder: 'asc' } } },
