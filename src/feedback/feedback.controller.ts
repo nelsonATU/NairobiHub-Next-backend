@@ -199,7 +199,7 @@ export class FeedbackController {
     });
     if (recent >= 1) throw new BadRequestException('A review has already been submitted from this connection for this listing today.');
     const review = await this.prisma.listingReview.create({
-      data: { ...guest, rating, title: title || null, ...this.targetWhere(type, id), authorIpHash: ipHash, status: FeedbackStatus.PENDING },
+      data: { ...guest, rating, title: title || null, ...this.targetWhere(type, id), authorIpHash: ipHash, status: FeedbackStatus.APPROVED },
       select: { id: true, status: true, createdAt: true },
     });
     return { review, message: 'Your review is now published.' };
