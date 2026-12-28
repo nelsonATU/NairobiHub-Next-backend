@@ -70,6 +70,37 @@ export class AgenciesController {
     return { agency };
   }
 
+  @Get(':slug')
+  async getPublic(@Param('slug') slug: string) {
+    const now = new Date();
+    const agency = await this.prisma.agency.findUnique({
+      where: { slug },
+      select: {
+        id: true, name: true, slug: true, description: true, bannerImageUrl: true,
+        phone: true, email: true, county: true, area: true, createdAt: true,
+        listings: {
+          where: {
+            status: 'APPROVED',
+            isPublished: true,
+            subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } },
+          },
+          include: {
+            media: { orderBy: { sortOrder: 'asc' } },
+            subscriptions: {
+              where: { status: 'ACTIVE', expiresAt: { gt: now } },
+              include: { plan: true },
+              orderBy: { expiresAt: 'desc' },
+              take: 1,
+            },
+          },
+          orderBy: { updatedAt: 'desc' },
+        },
+      },
+    });
+    if (!agency) throw new NotFoundException('Agency not found');
+    return { agency };
+  }
+
   @Post(':agencyId/invitations')
   @UseGuards(JwtAuthGuard)
   async invite(@CurrentUser() user: { id: string }, @Param('agencyId') agencyId: string, @Body() body: { modelProfileId: string }) {
