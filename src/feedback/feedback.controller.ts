@@ -20,6 +20,18 @@ export class FeedbackController {
     return listing;
   }
 
+  @Get('admin/pending')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.SUPER_ADMIN)
+  async adminQueue() {
+    const [comments, reviews, reports] = await Promise.all([
+      this.prisma.listingComment.findMany({ where: { status: 'APPROVED' }, include: { listing: { select: { name: true } }, _count: { select: { reports: true } } }, orderBy: { createdAt: 'desc' }, take: 200 }),
+      this.prisma.listingReview.findMany({ where: { status: 'APPROVED' }, include: { listing: { select: { name: true } }, _count: { select: { reports: true } } }, orderBy: { createdAt: 'desc' }, take: 200 }),
+      this.prisma.feedbackReport.findMany({ where: { status: 'OPEN' }, include: { comment: true, review: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
+    ]);
+    return { comments, reviews, reports };
+  }
+
   @Get(':targetType/:targetId')
   async getListingFeedback(@Param('targetType') targetType: string, @Param('targetId') targetId: string) {
     if (!validTarget(targetType)) throw new NotFoundException('Feedback target not found.');
@@ -91,18 +103,6 @@ export class FeedbackController {
       return this.prisma.feedbackReport.create({ data: { reviewId: id, reason } });
     }
     throw new NotFoundException('Feedback item not found.');
-  }
-
-  @Get('admin/pending')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.SUPER_ADMIN)
-  async adminQueue() {
-    const [comments, reviews, reports] = await Promise.all([
-      this.prisma.listingComment.findMany({ where: { status: 'APPROVED' }, include: { listing: { select: { name: true } }, _count: { select: { reports: true } } }, orderBy: { createdAt: 'desc' }, take: 200 }),
-      this.prisma.listingReview.findMany({ where: { status: 'APPROVED' }, include: { listing: { select: { name: true } }, _count: { select: { reports: true } } }, orderBy: { createdAt: 'desc' }, take: 200 }),
-      this.prisma.feedbackReport.findMany({ where: { status: 'OPEN' }, include: { comment: true, review: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
-    ]);
-    return { comments, reviews, reports };
   }
 
   @Patch('admin/:kind/:id')
