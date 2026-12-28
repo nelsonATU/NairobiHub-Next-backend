@@ -75,42 +75,86 @@ export class AgenciesController {
   @Post('mine/listings')
   @UseGuards(JwtAuthGuard)
   async createAgencyListing(@CurrentUser() user: { id: string }, @Body() body: {
-    displayName: string; phone: string; age: number; county: string; area: string;
-    gender: 'WOMAN' | 'MAN' | 'TRANSGENDER'; description?: string; bodyType?: string;
-    interestedIn?: 'EVERYONE' | 'WOMEN' | 'MEN' | 'TRANSGENDER'; services?: string[];
-    workingDays?: string[]; workingHours?: string; profileImageUrl: string;
+    displayName: string; shortDescription?: string; description?: string;
+    gender?: 'WOMAN' | 'MAN' | 'TRANSGENDER' | 'OTHER';
+    orientation?: 'STRAIGHT' | 'GAY' | 'BISEXUAL' | 'OTHER';
+    interestedIn?: 'EVERYONE' | 'WOMEN' | 'MEN' | 'TRANSGENDER';
+    age: number; heightCm?: number; weightKg?: number; bodyType?: string; nationality?: string;
+    phone: string; whatsapp?: string; areaId: string; serviceIds?: string[];
+    workingDays?: string[]; workingHours?: string; meetingOptions: ('INCALL' | 'OUTCALL')[];
+    incallRate?: number; outcallRate?: number; profilePhotoUrl: string;
+    galleryImageUrls?: string[]; introVideoUrl?: string; portfolioVideoUrls?: string[];
   }) {
+    const account = await this.prisma.user.findUnique({ where: { id: user.id } });
+    if (!account || !account.isActive || account.role !== 'AGENCY_ADMIN') {
+      throw new ForbiddenException('An active agency manager account is required to add agency listings.');
+    }
     const agency = await this.prisma.agency.findUnique({ where: { ownerId: user.id } });
     if (!agency) throw new NotFoundException('No agency is associated with this account');
-    if (!body.displayName?.trim() || !body.phone?.trim() || !body.county?.trim() || !body.area?.trim()) {
-      throw new BadRequestException('Name, phone number and location are required.');
+    if (!body.displayName?.trim() || !body.phone?.trim()) {
+      throw new BadRequestException('Display name and phone number are required.');
     }
     const age = Number(body.age);
-    if (!Number.isInteger(age) || age < 18 || age > 99) throw new BadRequestException('The profile must be for an adult aged 18 or over.');
-    if (!body.profileImageUrl?.startsWith('https://')) throw new BadRequestException('Upload a valid profile image before saving.');
-    let imageUrl: URL;
-    try { imageUrl = new URL(body.profileImageUrl); } catch { throw new BadRequestException('Invalid profile image URL.'); }
-    if (!imageUrl.hostname.endsWith('.blob.vercel-storage.com') ||
-        !imageUrl.pathname.includes('/model-profiles/' + user.id + '/image/')) {
-      throw new BadRequestException('The profile image must be uploaded to your agency account media folder.');
+    if (!Number.isInteger(age) || age < 18 || age > 99) {
+      throw new BadRequestException('The profile must be for an adult aged 18 or over.');
+    }
+    if (!body.areaId) throw new BadRequestException('Search for and select an area from the location directory.');
+    const area = await this.prisma.area.findUnique({ where: { id: body.areaId }, include: { county: true } });
+    if (!area) throw new NotFoundException('Selected area was not found. Search and select an area from the directory.');
+    const meetingOptions = [...new Set(body.meetingOptions || [])];
+    if (!meetingOptions.length || meetingOptions.some(option => !['INCALL', 'OUTCALL'].includes(option))) {
+      throw new BadRequestException('Select at least one meeting option: incalls or outcalls.');
+    }
+    const gallery = body.galleryImageUrls || [];
+    const videos = body.portfolioVideoUrls?.length ? body.portfolioVideoUrls : (body.introVideoUrl ? [body.introVideoUrl] : []);
+    if (gallery.length > 10 || videos.length > 5) throw new BadRequestException('A listing can include up to 10 gallery images and 5 videos.');
+    const mediaUrls = [body.profilePhotoUrl, ...gallery, ...videos];
+    for (const rawUrl of mediaUrls) {
+      let parsed: URL;
+      try { parsed = new URL(rawUrl); } catch { throw new BadRequestException('One or more media URLs are invalid.'); }
+      if (parsed.protocol !== 'https:' || !parsed.hostname.endsWith('.blob.vercel-storage.com') ||
+          !parsed.pathname.includes('/model-profiles/' + user.id + '/')) {
+        throw new BadRequestException('Listing media must be uploaded securely to your agency account media folder.');
+      }
+    }
+    if (!body.profilePhotoUrl || !body.profilePhotoUrl.includes('/image/')) {
+      throw new BadRequestException('Upload a profile image before saving.');
+    }
+    if (videos.some(url => !url.includes('/video/')) || gallery.some(url => !url.includes('/image/'))) {
+      throw new BadRequestException('Check that gallery photos and videos were uploaded in the correct media format.');
+    }
+    const serviceIds = [...new Set(body.serviceIds || [])];
+    const selectedServices = serviceIds.length
+      ? await this.prisma.service.findMany({ where: { id: { in: serviceIds }, isActive: true } })
+      : [];
+    if (selectedServices.length !== serviceIds.length) {
+      throw new NotFoundException('One or more selected services are unavailable. Refresh the service list and try again.');
     }
     const slugBase = body.displayName.trim().toLowerCase().normalize('NFKD')
       .replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 55) || 'profile';
     const listing = await this.prisma.listing.create({
       data: {
         slug: slugBase + '-' + Date.now().toString(36),
-        name: body.displayName.trim(), phone: body.phone.trim(),
-        age, county: body.county.trim(), area: body.area.trim(),
-        description: body.description?.trim() || null, bodyType: body.bodyType || null,
-        gender: body.gender, interestedIn: body.interestedIn || 'EVERYONE',
-        services: Array.isArray(body.services) ? body.services : [],
-        workingDays: Array.isArray(body.workingDays) ? body.workingDays : [],
-        workingHours: body.workingHours?.trim() || null,
+        name: body.displayName.trim(),
+        shortDescription: body.shortDescription?.trim() || null,
+        description: body.description?.trim() || null,
         listingType: 'AGENCY', status: 'PENDING', isPublished: false,
+        gender: body.gender, orientation: body.orientation, interestedIn: body.interestedIn,
+        age, heightCm: body.heightCm, weightKg: body.weightKg,
+        bodyType: body.bodyType?.trim() || null, nationality: body.nationality?.trim() || null,
+        phone: body.phone.trim(), whatsapp: body.whatsapp?.trim() || null,
+        county: area.county.name, area: area.name,
+        services: selectedServices.map(service => service.name),
+        workingDays: body.workingDays || [], workingHours: body.workingHours?.trim() || null,
+        meetingOptions, incallRate: body.incallRate ?? null, outcallRate: body.outcallRate ?? null,
         ownerId: user.id, agencyId: agency.id,
-        media: { create: { url: body.profileImageUrl, type: 'IMAGE', sortOrder: 0 } },
+        media: { create: [
+          { url: body.profilePhotoUrl, type: 'IMAGE', sortOrder: 0 },
+          ...gallery.map((url, index) => ({ url, type: 'IMAGE' as const, sortOrder: index + 1 })),
+          ...videos.map((url, index) => ({ url, type: 'VIDEO' as const, sortOrder: index })),
+        ] },
       },
-      include: { media: true },
+      include: { media: { orderBy: { sortOrder: 'asc' } } },
     });
     return { listing, message: 'Escort profile saved and submitted for review. It will appear on the agency page after approval and an active subscription.' };
   }
