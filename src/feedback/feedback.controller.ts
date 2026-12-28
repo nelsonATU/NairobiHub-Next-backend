@@ -47,8 +47,10 @@ export class FeedbackController {
   private async target(type: TargetType, id: string) {
     const now = new Date();
     if (type === 'listings') {
-      const listing = await this.prisma.listing.findFirst({
-        where: { id, status: 'APPROVED', isPublished: true, subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } } },
+      // Preview/testing branch: feedback is enabled for inactive listings too,
+      // so QA can exercise comments and reviews before a listing is published.
+      const listing = await this.prisma.listing.findUnique({
+        where: { id },
         select: { id: true, ownerId: true },
       });
       if (!listing) throw new NotFoundException('This listing is not available for public feedback.');
