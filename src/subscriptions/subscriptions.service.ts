@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Buffer } from 'node:buffer';
+import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 
 function mpesaPhone(value: string) {
@@ -91,7 +92,7 @@ export class SubscriptionsService {
     if (!alreadySubscribed && activeCount >= plan.maxActiveAdverts) {
       throw new BadRequestException(`This plan allows up to ${plan.maxActiveAdverts} active advert(s). Upgrade to a plan with a higher advert limit.`);
     }
-    const credentials = this.mpesaConfig();
+    const credentials = await this.mpesaConfig();
     const subscription = await this.prisma.advertSubscription.create({
       data: {
         listingId: listing.id, planId: plan.id, status: 'PENDING_PAYMENT',
@@ -169,7 +170,8 @@ export class SubscriptionsService {
   }
 
   async handleMpesaCallback(token: string, body: any) {
-    const expected = process.env.MPESA_CALLBACK_TOKEN;
+    const settings = await this.storedMpesaSettings();
+    const expected = settings?.callbackToken || process.env.MPESA_CALLBACK_TOKEN;
     if (!expected || token !== expected) throw new BadRequestException('Invalid callback token.');
     const callback = body?.Body?.stkCallback;
     if (!callback?.CheckoutRequestID) throw new BadRequestException('Invalid M-Pesa callback payload.');
