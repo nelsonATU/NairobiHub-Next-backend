@@ -131,7 +131,7 @@ export class AgenciesController {
       throw new NotFoundException('One or more selected services are unavailable. Refresh the service list and try again.');
     }
     const slugBase = body.displayName.trim().toLowerCase().normalize('NFKD')
-      .replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 55) || 'profile';
+      .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 55) || 'profile';
     const listing = await this.prisma.listing.create({
       data: {
         slug: slugBase + '-' + Date.now().toString(36),
