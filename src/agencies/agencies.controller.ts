@@ -23,7 +23,7 @@ export class AgenciesController {
     if (bannerUrl.protocol !== 'https:') throw new ConflictException('The agency banner must be uploaded securely');
     const area = await this.prisma.area.findUnique({ where: { id: body.areaId }, include: { county: true } });
     if (!area) throw new NotFoundException('Select a valid area from the location directory');
-    const slugBase = body.name.trim().toLowerCase().normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 65) || 'agency';
+    const slugBase = body.name.trim().toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 65) || 'agency';
     const agency = await this.prisma.$transaction(async tx => {
       const created = await tx.agency.create({ data: {
         name: body.name.trim(), slug: slugBase + '-' + user.id.slice(-6),
