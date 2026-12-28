@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Param, Patch, UseGuards } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -88,6 +88,20 @@ export class UsersController {
   @Get()
   @Roles(UserRole.SUPER_ADMIN)
   listUsers() { return this.auth.listUsers(); }
+
+  @Patch(':id/status')
+  @Roles(UserRole.SUPER_ADMIN)
+  async updateStatus(@Param('id') id: string, @CurrentUser() actor: { id: string }, @Body() body: { isActive: boolean }) {
+    if (typeof body.isActive !== 'boolean') throw new ForbiddenException('A valid account status is required.');
+    if (id === actor.id && !body.isActive) throw new ForbiddenException('You cannot suspend your own administrator account.');
+    const target = await this.prisma.user.findUnique({ where: { id } });
+    if (!target) throw new ForbiddenException('Account not found.');
+    if (target.role === UserRole.SUPER_ADMIN && !body.isActive) {
+      const activeAdmins = await this.prisma.user.count({ where: { role: UserRole.SUPER_ADMIN, isActive: true } });
+      if (activeAdmins <= 1) throw new ForbiddenException('The last active super-admin account cannot be suspended.');
+    }
+    return this.prisma.user.update({ where: { id }, data: { isActive: body.isActive }, select: { id: true, displayName: true, email: true, role: true, isActive: true } });
+  }
 
   @Patch(':id/role')
   @Roles(UserRole.SUPER_ADMIN)
