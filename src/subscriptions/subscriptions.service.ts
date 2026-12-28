@@ -4,7 +4,7 @@ import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:
 import { PrismaService } from '../prisma/prisma.service';
 
 function mpesaPhone(value: string) {
-  const digits = String(value || '').replace(/\\D/g, '');
+  const digits = String(value || '').replace(/\D/g, '');
   if (digits.startsWith('254') && digits.length === 12) return digits;
   if (digits.startsWith('0') && digits.length === 10) return '254' + digits.slice(1);
   if (digits.startsWith('7') && digits.length === 9) return '254' + digits;
@@ -16,7 +16,7 @@ function mpesaTimestamp() {
   return new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-  }).format(new Date()).replace(/\\D/g, '');
+  }).format(new Date()).replace(/\D/g, '');
 }
 
 @Injectable()
