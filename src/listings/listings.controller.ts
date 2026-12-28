@@ -153,16 +153,13 @@ export class ListingsController {
   }
 
   @Get(':slug')
-  async getPublished(@Param('slug') slug: string) {
+  async getPublished(@Param('slug') slug: string, @Query('includeInactive') includeInactive?: string) {
     const now = new Date();
     const listing = await this.prisma.listing.findFirst({
-      where: {
-        slug, status: 'APPROVED', isPublished: true,
-        subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } },
-      },
-      include: { media: { orderBy: { sortOrder: 'asc' } }, subscriptions: { where: { status: 'ACTIVE', expiresAt: { gt: now } }, include: { plan: true }, take: 1 } },
+      where: includeInactive === 'true' ? { slug } : { slug, status: 'APPROVED', isPublished: true, subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } } },
+      include: { media: { orderBy: { sortOrder: 'asc' } }, subscriptions: { ...(includeInactive === 'true' ? {} : { where: { status: 'ACTIVE', expiresAt: { gt: now } } }), include: { plan: true }, take: 1 } },
     });
     if (!listing) throw new NotFoundException('Advert not found or no longer active.');
-    return { ...listing, subscriptionTier: planTier(listing.subscriptions[0]?.plan) };
+    return { ...listing, advertStatus: listing.status === 'APPROVED' && listing.isPublished && listing.subscriptions.some((sub) => sub.status === 'ACTIVE' && Boolean(sub.expiresAt && sub.expiresAt > now)) ? 'ACTIVE' : 'INACTIVE', subscriptionTier: planTier(listing.subscriptions[0]?.plan) };
   }
 }
