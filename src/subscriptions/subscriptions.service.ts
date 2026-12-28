@@ -142,18 +142,85 @@ export class SubscriptionsService {
     }
   }
 
-  private mpesaConfig() {
+  private encryptionKey() {
+    const secret = process.env.MPESA_SETTINGS_ENCRYPTION_KEY;
+    if (!secret || secret.length < 32) {
+      throw new ServiceUnavailableException('M-Pesa settings encryption is not configured. Set MPESA_SETTINGS_ENCRYPTION_KEY on the backend.');
+    }
+    return scryptSync(secret, 'nairobihub-mpesa-settings-v1', 32);
+  }
+
+  private encryptSettings(value: any) {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', this.encryptionKey(), iv);
+    const encrypted = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final()]);
+    return [iv.toString('base64'), cipher.getAuthTag().toString('base64'), encrypted.toString('base64')].join('.');
+  }
+
+  private decryptSettings(value: string) {
+    const [iv, tag, encrypted] = value.split('.');
+    const decipher = createDecipheriv('aes-256-gcm', this.encryptionKey(), Buffer.from(iv, 'base64'));
+    decipher.setAuthTag(Buffer.from(tag, 'base64'));
+    return JSON.parse(Buffer.concat([decipher.update(Buffer.from(encrypted, 'base64')), decipher.final()]).toString('utf8'));
+  }
+
+  private async storedMpesaSettings() {
+    const row = await this.prisma.mpesaSettings.findUnique({ where: { id: 'primary' } });
+    if (!row) return null;
+    try { return this.decryptSettings(row.encryptedCredentials); }
+    catch { throw new ServiceUnavailableException('Saved M-Pesa settings cannot be decrypted. Check MPESA_SETTINGS_ENCRYPTION_KEY.'); }
+  }
+
+  async getMpesaSettings() {
+    const value = await this.storedMpesaSettings();
+    return {
+      configured: Boolean(value?.consumerKey && value?.consumerSecret && value?.shortcode && value?.passkey && value?.callbackUrl && value?.callbackToken),
+      environment: value?.environment || 'sandbox',
+      shortcode: value?.shortcode || '',
+      callbackUrl: value?.callbackUrl || '',
+      secrets: {
+        consumerKey: Boolean(value?.consumerKey),
+        consumerSecret: Boolean(value?.consumerSecret),
+        passkey: Boolean(value?.passkey),
+        callbackToken: Boolean(value?.callbackToken),
+      },
+    };
+  }
+
+  async saveMpesaSettings(body: any) {
+    const allowed = ['consumerKey', 'consumerSecret', 'shortcode', 'passkey', 'callbackUrl', 'callbackToken'];
+    const current = (await this.storedMpesaSettings()) || {};
+    const next: any = { ...current };
+    for (const key of allowed) {
+      if (body[key] !== undefined && String(body[key]).trim() !== '') next[key] = String(body[key]).trim();
+    }
+    const environment = String(body.environment || current.environment || 'sandbox').toLowerCase();
+    if (!['sandbox', 'production'].includes(environment)) throw new BadRequestException('Environment must be sandbox or production.');
+    next.environment = environment;
+    if (!next.callbackToken) next.callbackToken = randomBytes(24).toString('hex');
+    if (next.callbackUrl && !/^https:\/\//i.test(next.callbackUrl)) throw new BadRequestException('Callback URL must use HTTPS.');
+    const encryptedCredentials = this.encryptSettings(next);
+    await this.prisma.mpesaSettings.upsert({
+      where: { id: 'primary' },
+      create: { id: 'primary', encryptedCredentials },
+      update: { encryptedCredentials },
+    });
+    return this.getMpesaSettings();
+  }
+
+  private async mpesaConfig() {
+    const stored = await this.storedMpesaSettings();
     const config = {
-      consumerKey: process.env.MPESA_CONSUMER_KEY || '',
-      consumerSecret: process.env.MPESA_CONSUMER_SECRET || '',
-      shortcode: process.env.MPESA_SHORTCODE || '',
-      passkey: process.env.MPESA_PASSKEY || '',
-      callbackUrl: process.env.MPESA_CALLBACK_URL || '',
-      callbackToken: process.env.MPESA_CALLBACK_TOKEN || '',
-      environment: process.env.MPESA_ENVIRONMENT || 'sandbox',
+      consumerKey: stored?.consumerKey || process.env.MPESA_CONSUMER_KEY || '',
+      consumerSecret: stored?.consumerSecret || process.env.MPESA_CONSUMER_SECRET || '',
+      shortcode: stored?.shortcode || process.env.MPESA_SHORTCODE || '',
+      passkey: stored?.passkey || process.env.MPESA_PASSKEY || '',
+      callbackUrl: stored?.callbackUrl || process.env.MPESA_CALLBACK_URL || '',
+      callbackToken: stored?.callbackToken || process.env.MPESA_CALLBACK_TOKEN || '',
+      environment: stored?.environment || process.env.MPESA_ENVIRONMENT || 'sandbox',
     };
     if (Object.values(config).some((value) => !value)) {
-      throw new ServiceUnavailableException('M-Pesa checkout is not configured yet. Add the Daraja API credentials and callback settings.');
+      throw new ServiceUnavailableException('M-Pesa checkout is not configured yet. Add the Daraja API credentials and callback settings in the admin dashboard.');
     }
     return config;
   }
