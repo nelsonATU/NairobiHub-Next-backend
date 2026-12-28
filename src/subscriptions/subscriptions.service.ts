@@ -277,9 +277,11 @@ export class SubscriptionsService {
         where: { id: payment.subscriptionId },
         data: { status: 'ACTIVE', startsAt, expiresAt },
       });
+      // A verified successful payment both approves and publishes the listing.
+      // The public listings endpoint additionally requires this active subscription.
       await tx.listing.update({
         where: { id: payment.subscription.listingId },
-        data: { isPublished: payment.subscription.listing.status === 'APPROVED' },
+        data: { status: 'APPROVED', isPublished: true },
       });
     });
     return { ResultCode: 0, ResultDesc: 'Callback acknowledged.' };
