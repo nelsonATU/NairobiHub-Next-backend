@@ -25,9 +25,12 @@ export class ListingsController {
     const activeSubscription = await this.prisma.advertSubscription.findFirst({
       where: { listingId: id, status: 'ACTIVE', expiresAt: { gt: new Date() } },
     });
+    if (status === 'APPROVED' && !activeSubscription) {
+      throw new BadRequestException('This advert cannot be activated until it has a valid, paid subscription.');
+    }
     return this.prisma.listing.update({
       where: { id },
-      data: { status, isPublished: status === 'APPROVED' && Boolean(activeSubscription) },
+      data: { status, isPublished: status === 'APPROVED' },
     });
   }
 
