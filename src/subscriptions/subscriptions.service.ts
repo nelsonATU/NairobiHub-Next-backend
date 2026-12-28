@@ -143,9 +143,9 @@ export class SubscriptionsService {
   }
 
   private encryptionKey() {
-    const secret = process.env.MPESA_SETTINGS_ENCRYPTION_KEY;
+    const secret = process.env.MPESA_SETTINGS_ENCRYPTION_KEY || process.env.JWT_SECRET;
     if (!secret || secret.length < 32) {
-      throw new ServiceUnavailableException('M-Pesa settings encryption is not configured. Set MPESA_SETTINGS_ENCRYPTION_KEY on the backend.');
+      throw new ServiceUnavailableException('M-Pesa settings encryption is not configured. Set MPESA_SETTINGS_ENCRYPTION_KEY or JWT_SECRET on the backend.');
     }
     return scryptSync(secret, 'nairobihub-mpesa-settings-v1', 32);
   }
