@@ -110,7 +110,7 @@ export class FeedbackController {
   async pendingModeration() {
     const [comments, reviews, reports] = await Promise.all([
       this.prisma.listingComment.findMany({
-        where: { status: FeedbackStatus.PENDING },
+        where: {},
         include: { listing: { select: { name: true, slug: true } }, agency: { select: { name: true, slug: true } }, _count: { select: { reports: true } } },
         orderBy: { createdAt: 'asc' }, take: 100,
       }),
@@ -167,11 +167,11 @@ export class FeedbackController {
     const comment = await this.prisma.listingComment.create({
       data: {
         ...guest, content: guest.content, ...this.targetWhere(type, id),
-        parentId: body.parentId || null, authorIpHash: ipHash, status: FeedbackStatus.PENDING,
+        parentId: body.parentId || null, authorIpHash: ipHash, status: FeedbackStatus.APPROVED,
       },
       select: { id: true, status: true, createdAt: true },
     });
-    return { comment, message: 'Thanks. Your comment has been received and will appear after moderation.' };
+    return { comment, message: 'Your comment is now published.' };
   }
 
   @Post('listings/:id/reviews')
@@ -202,7 +202,7 @@ export class FeedbackController {
       data: { ...guest, rating, title: title || null, ...this.targetWhere(type, id), authorIpHash: ipHash, status: FeedbackStatus.PENDING },
       select: { id: true, status: true, createdAt: true },
     });
-    return { review, message: 'Thanks for your review. It will appear after moderation.' };
+    return { review, message: 'Your review is now published.' };
   }
 
   @Post('comments/:id/replies')
@@ -221,11 +221,11 @@ export class FeedbackController {
       data: {
         listingId: parent.listingId, agencyId: parent.agencyId, parentId: parent.id,
         authorName: account?.displayName || 'Listing owner', authorEmail: account?.email,
-        content, isOwnerReply: true, status: FeedbackStatus.PENDING,
+        content, isOwnerReply: true, status: FeedbackStatus.APPROVED,
       },
       select: { id: true, status: true, createdAt: true },
     });
-    return { reply, message: 'Your response has been submitted for moderation.' };
+    return { reply, message: 'Your response is now published.' };
   }
 
   @Post('comments/:id/report')
@@ -259,6 +259,22 @@ export class FeedbackController {
       select: { id: true, status: true, createdAt: true },
     });
     return { report, message: 'Thank you. Your report has been sent to the moderation team.' };
+  }
+
+  @Post('admin/comments/:id/delete')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.SUPER_ADMIN)
+  async deleteComment(@Param('id') id: string) {
+    await this.prisma.listingComment.delete({ where: { id } });
+    return { success: true, message: 'Comment deleted.' };
+  }
+
+  @Post('admin/reviews/:id/delete')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.SUPER_ADMIN)
+  async deleteReview(@Param('id') id: string) {
+    await this.prisma.listingReview.delete({ where: { id } });
+    return { success: true, message: 'Review deleted.' };
   }
 
   @Patch('admin/comments/:id')
