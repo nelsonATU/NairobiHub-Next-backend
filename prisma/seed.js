@@ -27,6 +27,32 @@ function slugify(value) {
     .replace(/^-|-$/g, "");
 }
 
+async function seedSuperAdmin() {
+  const email = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
+  const password = process.env.SEED_ADMIN_PASSWORD;
+  if (!email && !password) return;
+  if (!email || !password || password.length < 16) {
+    throw new Error("SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD are both required; password must be at least 16 characters.");
+  }
+  const { hash } = require("bcryptjs");
+  const passwordHash = await hash(password, 12);
+  await prisma.user.upsert({
+    where: { email },
+    create: {
+      email,
+      displayName: "NairobiHub Super Admin",
+      passwordHash,
+      role: "SUPER_ADMIN",
+      isActive: true,
+    },
+    update: {
+      role: "SUPER_ADMIN",
+      isActive: true,
+    },
+  });
+  console.log("Ensured configured NairobiHub super-admin account exists.");
+}
+
 async function main() {
   for (const [index, name] of services.entries()) {
     const slug = slugify(name);
