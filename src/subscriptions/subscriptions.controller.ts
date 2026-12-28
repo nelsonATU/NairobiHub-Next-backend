@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards, Query, ForbiddenException, Headers } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Put, UseGuards, Query, ForbiddenException, Headers } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -27,6 +27,17 @@ export class SubscriptionsController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.SUPER_ADMIN)
   updatePlan(@Param('id') id: string, @Body() body: any) { return this.subscriptions.updatePlan(id, body); }
+
+
+  @Get('admin/mpesa-settings')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.SUPER_ADMIN)
+  getMpesaSettings() { return this.subscriptions.getMpesaSettings(); }
+
+  @Put('admin/mpesa-settings')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.SUPER_ADMIN)
+  saveMpesaSettings(@Body() body: any) { return this.subscriptions.saveMpesaSettings(body); }
 
   @Post('checkout')
   @UseGuards(JwtAuthGuard)
