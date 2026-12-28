@@ -361,3 +361,10 @@ model AgencySubscription {
   @@index([agencyId, status, expiresAt])
   @@index([status, expiresAt])
 }
+
+
+model MpesaSettings {
+  id                   String   @id @default("primary")
+  encryptedCredentials String
+  updatedAt            DateTime @updatedAt
+}
