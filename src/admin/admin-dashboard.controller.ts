@@ -14,20 +14,22 @@ export class AdminDashboardController {
   @Get('overview')
   async overview() {
     const now = new Date();
-    const [users, models, agencies, listings, pendingListings, activeSubscriptions, payments, revenue, recentUsers, recentListings] = await Promise.all([
+    const [users, regularUsers, models, agencies, listings, activeListings, pendingListings, activeSubscriptions, payments, revenue, recentUsers, recentListings] = await Promise.all([
       this.prisma.user.count(),
-      this.prisma.modelProfile.count(),
+      this.prisma.user.count({ where: { role: UserRole.USER } }),
+      this.prisma.user.count({ where: { role: UserRole.MODEL } }),
       this.prisma.agency.count(),
       this.prisma.listing.count(),
+      this.prisma.listing.count({ where: { status: 'APPROVED', isPublished: true, subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } } } }),
       this.prisma.listing.count({ where: { status: 'PENDING' } }),
       this.prisma.advertSubscription.count({ where: { status: 'ACTIVE', expiresAt: { gt: now } } }),
       this.prisma.advertPayment.count(),
-      this.prisma.advertPayment.aggregate({ where: { status: 'SUCCESS' }, _sum: { amountKsh: true } }),
+      this.prisma.advertPayment.aggregate({ where: { status: 'SUCCESS', paidAt: { not: null } }, _sum: { amountKsh: true } }),
       this.prisma.user.findMany({ take: 6, orderBy: { createdAt: 'desc' }, select: { id: true, displayName: true, email: true, role: true, isActive: true, createdAt: true } }),
       this.prisma.listing.findMany({ take: 6, orderBy: { createdAt: 'desc' }, include: { owner: { select: { displayName: true, email: true } }, media: { take: 1, orderBy: { sortOrder: 'asc' } } } }),
     ]);
     return {
-      metrics: { users, models, agencies, listings, pendingListings, activeSubscriptions, payments, revenueKsh: revenue._sum.amountKsh || 0 },
+      metrics: { users, regularUsers, models, agencies, listings, activeListings, inactiveListings: Math.max(0, listings - activeListings), pendingListings, activeSubscriptions, payments, revenueKsh: revenue._sum.amountKsh || 0 },
       recentUsers,
       recentListings,
     };
