@@ -35,6 +35,43 @@ export class AdminDashboardController {
     };
   }
 
+
+  @Get('analytics')
+  async analytics() {
+    const now = new Date();
+    const start = new Date(now);
+    start.setUTCDate(start.getUTCDate() - 29);
+    start.setUTCHours(0, 0, 0, 0);
+    const [users, payments, listings, statusCounts] = await Promise.all([
+      this.prisma.user.findMany({ where: { createdAt: { gte: start } }, select: { createdAt: true } }),
+      this.prisma.advertPayment.findMany({ where: { status: 'SUCCESS', paidAt: { not: null, gte: start } }, select: { paidAt: true, amountKsh: true } }),
+      this.prisma.listing.findMany({ where: { createdAt: { gte: start } }, select: { createdAt: true } }),
+      this.prisma.listing.groupBy({ by: ['status'], _count: { _all: true } }),
+    ]);
+    const days = Array.from({ length: 30 }, (_, index) => {
+      const day = new Date(start);
+      day.setUTCDate(start.getUTCDate() + index);
+      const key = day.toISOString().slice(0, 10);
+      return { date: key, users: 0, listings: 0, revenueKsh: 0 };
+    });
+    const byDay = new Map(days.map((day) => [day.date, day]));
+    for (const item of users) byDay.get(item.createdAt.toISOString().slice(0, 10))!.users += 1;
+    for (const item of listings) byDay.get(item.createdAt.toISOString().slice(0, 10))!.listings += 1;
+    for (const item of payments) if (item.paidAt) byDay.get(item.paidAt.toISOString().slice(0, 10))!.revenueKsh += item.amountKsh;
+    return {
+      period: { from: start.toISOString(), to: now.toISOString(), days: 30 },
+      daily: days,
+      listingStatuses: statusCounts.map((item) => ({ status: item.status, count: item._count._all })),
+      totals: {
+        newUsers: users.length,
+        newListings: listings.length,
+        collectedRevenueKsh: payments.reduce((sum, item) => sum + item.amountKsh, 0),
+        successfulPayments: payments.length,
+      },
+      revenueSource: 'Successful AdvertPayment records with paidAt set; agency subscription payments are not represented in the current database schema.',
+    };
+  }
+
   @Get('listings')
   async listings() {
     return this.prisma.listing.findMany({
