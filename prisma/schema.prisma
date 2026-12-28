@@ -59,6 +59,17 @@ enum PaymentStatus {
   FAILED
 }
 
+enum FeedbackStatus {
+  APPROVED
+  HIDDEN
+}
+
+enum FeedbackReportStatus {
+  OPEN
+  REVIEWED
+  DISMISSED
+}
+
 enum AgencyMembershipStatus {
   PENDING
   ACTIVE
@@ -205,6 +216,8 @@ model Listing {
   agency           Agency?       @relation(fields: [agencyId], references: [id], onDelete: SetNull)
   media            ListingMedia[]
   favourites       Favourite[]
+  comments         ListingComment[]
+  reviews          ListingReview[]
   meetingOptions   String[]             @default(["INCALL", "OUTCALL"])
   incallRate       Int?
   outcallRate      Int?
@@ -288,6 +301,60 @@ model AdvertPayment {
   updatedAt             DateTime      @updatedAt
 
   @@index([subscriptionId, status])
+}
+
+model ListingComment {
+  id          String           @id @default(cuid())
+  listingId   String
+  listing     Listing          @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  parentId    String?
+  parent      ListingComment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies     ListingComment[] @relation("CommentReplies")
+  authorName  String
+  authorEmail String?
+  content     String
+  isOwnerReply Boolean         @default(false)
+  status      FeedbackStatus   @default(APPROVED)
+  reports     FeedbackReport[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([listingId, status, createdAt])
+  @@index([parentId, status])
+}
+
+model ListingReview {
+  id          String           @id @default(cuid())
+  listingId   String
+  listing     Listing          @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  authorName  String
+  authorEmail String?
+  rating      Int
+  title       String?
+  content     String
+  status      FeedbackStatus   @default(APPROVED)
+  reports     FeedbackReport[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([listingId, status, createdAt])
+  @@index([authorEmail, createdAt])
+}
+
+model FeedbackReport {
+  id        String                @id @default(cuid())
+  commentId String?
+  comment   ListingComment?       @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  reviewId  String?
+  review    ListingReview?        @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  reason    String
+  status    FeedbackReportStatus  @default(OPEN)
+  createdAt DateTime              @default(now())
+  updatedAt DateTime              @updatedAt
+
+  @@index([status, createdAt])
+  @@index([commentId])
+  @@index([reviewId])
 }
 
 model Favourite {
