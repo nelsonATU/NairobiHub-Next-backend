@@ -4,11 +4,33 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 
 @Controller('agencies')
-@UseGuards(JwtAuthGuard)
 export class AgenciesController {
   constructor(private readonly prisma: PrismaService) {}
 
+  @Get()
+  async listPublic() {
+    const agencies = await this.prisma.agency.findMany({
+      select: {
+        id: true, name: true, slug: true, description: true, bannerImageUrl: true,
+        phone: true, email: true, county: true, area: true, createdAt: true,
+        memberships: {
+          where: { status: 'ACTIVE' },
+          select: {
+            id: true, role: true,
+            modelProfile: {
+              select: { id: true, displayName: true, profilePhotoUrl: true, county: true, area: true, shortDescription: true },
+            },
+          },
+          orderBy: { invitedAt: 'asc' },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    return { agencies };
+  }
+
   @Post()
+  @UseGuards(JwtAuthGuard)
   async create(@CurrentUser() user: { id: string }, @Body() body: {
     name: string; description?: string; phone: string; email?: string; areaId: string; bannerImageUrl: string;
   }) {
@@ -38,6 +60,7 @@ export class AgenciesController {
   }
 
   @Get('mine')
+  @UseGuards(JwtAuthGuard)
   async mine(@CurrentUser() user: { id: string }) {
     const agency = await this.prisma.agency.findUnique({
       where: { ownerId: user.id },
@@ -48,6 +71,7 @@ export class AgenciesController {
   }
 
   @Post(':agencyId/invitations')
+  @UseGuards(JwtAuthGuard)
   async invite(@CurrentUser() user: { id: string }, @Param('agencyId') agencyId: string, @Body() body: { modelProfileId: string }) {
     const agency = await this.prisma.agency.findUnique({ where: { id: agencyId } });
     if (!agency) throw new NotFoundException('Agency not found');
@@ -67,6 +91,7 @@ export class AgenciesController {
   }
 
   @Post('memberships/:membershipId/respond')
+  @UseGuards(JwtAuthGuard)
   async respond(@CurrentUser() user: { id: string }, @Param('membershipId') membershipId: string, @Body() body: { accept: boolean }) {
     const membership = await this.prisma.agencyMembership.findUnique({
       where: { id: membershipId }, include: { modelProfile: true },
