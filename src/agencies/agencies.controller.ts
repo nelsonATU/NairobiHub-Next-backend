@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, ForbiddenException, Get, NotFoundException, Param, Post, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, NotFoundException, Param, Post, UseGuards } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -74,6 +74,56 @@ export class AgenciesController {
     });
     if (!agency) throw new NotFoundException('Agency not found or its subscription is inactive.');
     return { agency };
+  }
+
+  @Post('mine/listings')
+  @UseGuards(JwtAuthGuard)
+  async createAgencyListing(@CurrentUser() user: { id: string }, @Body() body: {
+    name: string; phone: string; whatsapp?: string; age: number; gender: 'WOMAN' | 'MAN' | 'TRANSGENDER' | 'OTHER';
+    orientation?: 'STRAIGHT' | 'GAY' | 'BISEXUAL' | 'OTHER'; interestedIn?: 'EVERYONE' | 'WOMEN' | 'MEN' | 'TRANSGENDER';
+    bodyType?: string; description?: string; areaId: string; profileImageUrl: string;
+    services?: string[]; workingDays?: string[]; workingHours?: string;
+  }) {
+    const agency = await this.prisma.agency.findUnique({ where: { ownerId: user.id } });
+    if (!agency) throw new NotFoundException('Register an agency before adding profiles.');
+    if (!body.name?.trim() || !body.phone?.trim() || !body.areaId || !body.profileImageUrl?.trim()) {
+      throw new BadRequestException('Name, phone, location and profile image are required.');
+    }
+    if (!Number.isInteger(Number(body.age)) || Number(body.age) < 18 || Number(body.age) > 99) {
+      throw new BadRequestException('The profile must be for an adult aged 18 or over.');
+    }
+    const allowedGenders = ['WOMAN', 'MAN', 'TRANSGENDER', 'OTHER'];
+    const allowedOrientations = ['STRAIGHT', 'GAY', 'BISEXUAL', 'OTHER'];
+    const allowedInterests = ['EVERYONE', 'WOMEN', 'MEN', 'TRANSGENDER'];
+    if (!allowedGenders.includes(body.gender)) throw new BadRequestException('Select a valid gender.');
+    if (body.orientation && !allowedOrientations.includes(body.orientation)) throw new BadRequestException('Select a valid orientation.');
+    if (body.interestedIn && !allowedInterests.includes(body.interestedIn)) throw new BadRequestException('Select a valid interested-in option.');
+    let image: URL;
+    try { image = new URL(body.profileImageUrl); } catch { throw new BadRequestException('The profile image URL is invalid.'); }
+    if (image.protocol !== 'https:' || !image.hostname.endsWith('.blob.vercel-storage.com') ||
+        !image.pathname.includes(`/model-profiles/${user.id}/image/`)) {
+      throw new BadRequestException('Upload the profile image to your agency account media folder.');
+    }
+    const area = await this.prisma.area.findUnique({ where: { id: body.areaId }, include: { county: true } });
+    if (!area) throw new NotFoundException('Select a valid area from the location directory.');
+    const slugBase = body.name.trim().toLowerCase().normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 55) || 'profile';
+    const listing = await this.prisma.listing.create({
+      data: {
+        slug: `${slugBase}-${Date.now().toString(36)}`,
+        name: body.name.trim(), phone: body.phone.trim(), whatsapp: body.whatsapp?.trim() || body.phone.trim(),
+        age: Number(body.age), gender: body.gender, orientation: body.orientation || null,
+        interestedIn: body.interestedIn || null, bodyType: body.bodyType?.trim() || null,
+        description: body.description?.trim() || null, listingType: 'AGENCY', status: 'PENDING',
+        isPublished: false, ownerId: user.id, agencyId: agency.id,
+        county: area.county.name, area: area.name,
+        services: Array.isArray(body.services) ? body.services.filter(value => typeof value === 'string').slice(0, 20) : [],
+        workingDays: Array.isArray(body.workingDays) ? body.workingDays.filter(value => typeof value === 'string').slice(0, 7) : [],
+        workingHours: body.workingHours?.trim() || null,
+        media: { create: { url: body.profileImageUrl.trim(), type: 'IMAGE', sortOrder: 0 } },
+      },
+      include: { media: true },
+    });
+    return { listing, message: 'Escort profile created and submitted for review. It will appear publicly after approval and subscription activation.' };
   }
 
   @Post(':agencyId/invitations')
