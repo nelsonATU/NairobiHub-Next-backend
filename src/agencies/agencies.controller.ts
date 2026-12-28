@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, ForbiddenException, Get, NotFoundException, Param, Post, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, NotFoundException, Param, Post, UseGuards } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -41,10 +41,53 @@ export class AgenciesController {
   async mine(@CurrentUser() user: { id: string }) {
     const agency = await this.prisma.agency.findUnique({
       where: { ownerId: user.id },
-      include: { memberships: { include: { modelProfile: { select: { id: true, displayName: true, profilePhotoUrl: true, county: true, area: true } } } } },
+      include: { memberships: { include: { modelProfile: { select: { id: true, displayName: true, profilePhotoUrl: true, county: true, area: true } } } }, listings: { include: { media: { orderBy: { sortOrder: 'asc' } }, subscriptions: { include: { plan: true }, orderBy: { createdAt: 'desc' }, take: 1 } }, orderBy: { createdAt: 'desc' } } },
     });
     if (!agency) throw new NotFoundException('No agency is associated with this account');
     return { agency };
+  }
+
+
+  @Post('mine/listings')
+  async createAgencyListing(@CurrentUser() user: { id: string }, @Body() body: {
+    displayName: string; phone: string; age: number; county: string; area: string;
+    gender: 'WOMAN' | 'MAN' | 'TRANSGENDER'; description?: string; bodyType?: string;
+    interestedIn?: 'EVERYONE' | 'WOMEN' | 'MEN' | 'TRANSGENDER'; services?: string[];
+    workingDays?: string[]; workingHours?: string; profileImageUrl: string;
+  }) {
+    const agency = await this.prisma.agency.findUnique({ where: { ownerId: user.id } });
+    if (!agency) throw new NotFoundException('No agency is associated with this account');
+    if (!body.displayName?.trim() || !body.phone?.trim() || !body.county?.trim() || !body.area?.trim()) {
+      throw new BadRequestException('Name, phone number and location are required.');
+    }
+    const age = Number(body.age);
+    if (!Number.isInteger(age) || age < 18 || age > 99) throw new BadRequestException('The profile must be for an adult aged 18 or over.');
+    if (!body.profileImageUrl?.startsWith('https://')) throw new BadRequestException('Upload a valid profile image before saving.');
+    let imageUrl: URL;
+    try { imageUrl = new URL(body.profileImageUrl); } catch { throw new BadRequestException('Invalid profile image URL.'); }
+    if (!imageUrl.hostname.endsWith('.blob.vercel-storage.com') ||
+        !imageUrl.pathname.includes('/model-profiles/' + user.id + '/image/')) {
+      throw new BadRequestException('The profile image must be uploaded to your agency account media folder.');
+    }
+    const slugBase = body.displayName.trim().toLowerCase().normalize('NFKD')
+      .replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 55) || 'profile';
+    const listing = await this.prisma.listing.create({
+      data: {
+        slug: slugBase + '-' + Date.now().toString(36),
+        name: body.displayName.trim(), phone: body.phone.trim(),
+        age, county: body.county.trim(), area: body.area.trim(),
+        description: body.description?.trim() || null, bodyType: body.bodyType || null,
+        gender: body.gender, interestedIn: body.interestedIn || 'EVERYONE',
+        services: Array.isArray(body.services) ? body.services : [],
+        workingDays: Array.isArray(body.workingDays) ? body.workingDays : [],
+        workingHours: body.workingHours?.trim() || null,
+        listingType: 'AGENCY', status: 'PENDING', isPublished: false,
+        ownerId: user.id, agencyId: agency.id,
+        media: { create: { url: body.profileImageUrl, type: 'IMAGE', sortOrder: 0 } },
+      },
+      include: { media: true },
+    });
+    return { listing, message: 'Escort profile saved and submitted for review. It will appear on the agency page after approval and an active subscription.' };
   }
 
   @Post(':agencyId/invitations')
