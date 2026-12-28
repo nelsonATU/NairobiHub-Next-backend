@@ -9,8 +9,9 @@ import { ServicesModule } from './services/services.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { ListingsModule } from './listings/listings.module';
 import { AgenciesModule } from './agencies/agencies.module';
+import { AdminModule } from './admin/admin.module';
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule, HealthModule, AuthModule, UsersModule, LocationsModule, ServicesModule, SubscriptionsModule, ListingsModule, AgenciesModule],
+  imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule, HealthModule, AuthModule, UsersModule, LocationsModule, ServicesModule, SubscriptionsModule, ListingsModule, AgenciesModule, AdminModule],
 })
 export class AppModule {}
