@@ -115,7 +115,7 @@ export class FeedbackController {
         orderBy: { createdAt: 'asc' }, take: 100,
       }),
       this.prisma.listingReview.findMany({
-        where: { status: FeedbackStatus.PENDING },
+        where: {},
         include: { listing: { select: { name: true, slug: true } }, agency: { select: { name: true, slug: true } }, _count: { select: { reports: true } } },
         orderBy: { createdAt: 'asc' }, take: 100,
       }),
