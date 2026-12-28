@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Put, UseGuards, Query, ForbiddenException, Headers } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Put, UseGuards, Query, ForbiddenException, Headers, Logger } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -8,6 +8,7 @@ import { SubscriptionsService } from './subscriptions.service';
 
 @Controller('subscriptions')
 export class SubscriptionsController {
+  private readonly logger = new Logger(SubscriptionsController.name);
   constructor(private readonly subscriptions: SubscriptionsService) {}
 
   @Get('plans')
@@ -46,8 +47,17 @@ export class SubscriptionsController {
   }
 
   @Post('mpesa/callback/:token')
-  mpesaCallback(@Param('token') token: string, @Body() body: any) {
-    return this.subscriptions.handleMpesaCallback(token, body);
+  async mpesaCallback(@Param('token') token: string, @Body() body: any) {
+    const checkoutId = body?.Body?.stkCallback?.CheckoutRequestID || 'missing';
+    this.logger.log(`M-Pesa callback received; checkoutRequestId=${checkoutId}`);
+    try {
+      const result = await this.subscriptions.handleMpesaCallback(token, body);
+      this.logger.log(`M-Pesa callback processed; checkoutRequestId=${checkoutId}; resultCode=${body?.Body?.stkCallback?.ResultCode ?? 'missing'}`);
+      return result;
+    } catch (error: any) {
+      this.logger.error(`M-Pesa callback rejected; checkoutRequestId=${checkoutId}; reason=${error?.message || 'unknown error'}`);
+      throw error;
+    }
   }
 
   @Get('cron/expire')
