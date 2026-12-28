@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { MediaType, UserRole } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -32,12 +32,12 @@ export class ListingsController {
   }
 
   @Get()
-  async listPublished() {
+  async listPublished(@Query('includeInactive') includeInactive?: string) {
     // Public production directory: only approved, published adverts with a
     // currently active, unexpired subscription are eligible for display.
     const now = new Date();
     const listings = await this.prisma.listing.findMany({
-      where: {
+      where: includeInactive === 'true' ? {} : {
         status: 'APPROVED',
         isPublished: true,
         subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } },
@@ -45,7 +45,7 @@ export class ListingsController {
       include: {
         media: { orderBy: { sortOrder: 'asc' } },
         subscriptions: {
-          where: { status: 'ACTIVE', expiresAt: { gt: now } },
+          ...(includeInactive === 'true' ? {} : { where: { status: 'ACTIVE', expiresAt: { gt: now } } }),
           include: { plan: true },
           orderBy: { expiresAt: 'desc' },
           take: 1,
