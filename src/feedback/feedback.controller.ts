@@ -70,14 +70,14 @@ export class FeedbackController {
 
   private async publicFeedback(type: TargetType, id: string) {
     await this.target(type, id);
-    const where = { ...this.targetWhere(type, id), status: FeedbackStatus.APPROVED };
+    const where = { ...this.targetWhere(type, id), status: { in: [FeedbackStatus.APPROVED, FeedbackStatus.PENDING] } };
     const [comments, reviews, aggregate] = await Promise.all([
       this.prisma.listingComment.findMany({
         where: { ...where, parentId: null },
         select: {
           id: true, authorName: true, content: true, isOwnerReply: true, createdAt: true,
           replies: {
-            where: { status: FeedbackStatus.APPROVED },
+            where: { status: { in: [FeedbackStatus.APPROVED, FeedbackStatus.PENDING] } },
             select: { id: true, authorName: true, content: true, isOwnerReply: true, createdAt: true },
             orderBy: { createdAt: 'asc' },
           },
@@ -159,7 +159,7 @@ export class FeedbackController {
     if (recent >= 5) throw new BadRequestException('You have reached the comment limit. Please try again later.');
     if (body.parentId) {
       const parent = await this.prisma.listingComment.findFirst({
-        where: { id: body.parentId, status: FeedbackStatus.APPROVED, ...this.targetWhere(type, id) },
+        where: { id: body.parentId, status: { in: [FeedbackStatus.APPROVED, FeedbackStatus.PENDING] }, ...this.targetWhere(type, id) },
         select: { id: true },
       });
       if (!parent) throw new NotFoundException('The comment you are replying to is unavailable.');
