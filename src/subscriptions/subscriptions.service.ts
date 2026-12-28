@@ -197,7 +197,7 @@ export class SubscriptionsService {
     const environment = String(body.environment || current.environment || 'sandbox').toLowerCase();
     if (!['sandbox', 'production'].includes(environment)) throw new BadRequestException('Environment must be sandbox or production.');
     next.environment = environment;
-    if (!next.callbackToken) next.callbackToken = randomBytes(24).toString('hex');
+    if (!next.callbackToken) throw new BadRequestException('A callback security token is required.');
     if (next.callbackUrl && !/^https:\/\//i.test(next.callbackUrl)) throw new BadRequestException('Callback URL must use HTTPS.');
     const encryptedCredentials = this.encryptSettings(next);
     await this.prisma.mpesaSettings.upsert({
