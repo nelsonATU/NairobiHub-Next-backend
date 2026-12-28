@@ -54,6 +54,7 @@ async function seedSuperAdmin() {
 }
 
 async function main() {
+  await seedSuperAdmin();
   for (const [index, name] of services.entries()) {
     const slug = slugify(name);
     const bySlug = await prisma.service.findUnique({ where: { slug } });
