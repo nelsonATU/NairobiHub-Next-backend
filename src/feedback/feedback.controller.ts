@@ -1,5 +1,5 @@
 import {
-  BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException,
+  BadRequestException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException,
   Param, Patch, Post, Req, UseGuards,
 } from '@nestjs/common';
 import { Request } from 'express';
@@ -261,7 +261,7 @@ export class FeedbackController {
     return { report, message: 'Thank you. Your report has been sent to the moderation team.' };
   }
 
-  @Post('admin/comments/:id/delete')
+  @Delete('admin/comments/:id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.SUPER_ADMIN)
   async deleteComment(@Param('id') id: string) {
@@ -269,7 +269,7 @@ export class FeedbackController {
     return { success: true, message: 'Comment deleted.' };
   }
 
-  @Post('admin/reviews/:id/delete')
+  @Delete('admin/reviews/:id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.SUPER_ADMIN)
   async deleteReview(@Param('id') id: string) {
