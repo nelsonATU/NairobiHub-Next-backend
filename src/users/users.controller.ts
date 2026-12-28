@@ -105,7 +105,16 @@ export class UsersController {
 
   @Patch(':id/role')
   @Roles(UserRole.SUPER_ADMIN)
-  updateRole(@Param('id') id: string, @Body() dto: UpdateRoleDto) {
+  async updateRole(@Param('id') id: string, @CurrentUser() actor: { id: string }, @Body() dto: UpdateRoleDto) {
+    if (id === actor.id && dto.role !== UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException('You cannot remove your own super-admin access.');
+    }
+    const target = await this.prisma.user.findUnique({ where: { id } });
+    if (!target) throw new ForbiddenException('Account not found.');
+    if (target.role === UserRole.SUPER_ADMIN && dto.role !== UserRole.SUPER_ADMIN) {
+      const activeAdmins = await this.prisma.user.count({ where: { role: UserRole.SUPER_ADMIN, isActive: true } });
+      if (activeAdmins <= 1) throw new ForbiddenException('The last active super-admin account cannot be demoted.');
+    }
     return this.auth.updateRole(id, dto.role);
   }
 }
