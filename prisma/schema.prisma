@@ -181,6 +181,7 @@ model Agency {
   listings    Listing[]
   memberships AgencyMembership[]
   subscriptions AgencySubscription[]
+  payments AgencyPayment[]
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -423,6 +424,7 @@ model AgencySubscription {
   expiresAt DateTime?
   agency    Agency             @relation(fields: [agencyId], references: [id], onDelete: Cascade)
   plan      AdvertPlan         @relation(fields: [planId], references: [id], onDelete: Restrict)
+  payments  AgencyPayment[]
   createdAt DateTime           @default(now())
   updatedAt DateTime           @updatedAt
 
@@ -435,4 +437,24 @@ model MpesaSettings {
   id                   String   @id @default("primary")
   encryptedCredentials String
   updatedAt            DateTime @updatedAt
+}
+
+
+model AgencyPayment {
+  id                 String        @id @default(cuid())
+  subscriptionId     String
+  subscription       AgencySubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  amountKsh          Int
+  status             PaymentStatus @default(PENDING)
+  provider           String        @default("MPESA")
+  phoneNumber        String
+  checkoutRequestId  String?       @unique
+  merchantRequestId  String?
+  mpesaReceiptNumber String?       @unique
+  resultCode         Int?
+  resultDescription  String?
+  paidAt             DateTime?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  @@index([subscriptionId, status])
 }
