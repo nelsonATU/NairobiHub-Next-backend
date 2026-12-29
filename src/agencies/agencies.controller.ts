@@ -95,6 +95,7 @@ export class AgenciesController {
       },
       select: {
         id: true, name: true, slug: true, description: true, bannerImageUrl: true,
+        services: true, workingDays: true, faqs: true,
         phone: true, email: true, county: true, area: true, createdAt: true,
         listings: {
           where: {
