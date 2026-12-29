@@ -106,6 +106,7 @@ export class ListingsController {
             select: {
               id: true, slug: true, name: true, county: true, area: true, listingType: true,
               agency: { select: { id: true, name: true, slug: true } },
+              media: { where: { type: MediaType.IMAGE }, orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
             },
           },
         },
@@ -122,6 +123,7 @@ export class ListingsController {
         listingId: media.listing.id, slug: media.listing.slug, name: media.listing.name,
         county: media.listing.county, area: media.listing.area,
         listingType: media.listing.listingType,
+        profileImage: media.listing.media[0]?.url ?? null,
         agency: media.listing.agency,
       })),
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit), hasNextPage: page * limit < total },
