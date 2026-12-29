@@ -9,7 +9,15 @@ export class AgenciesController {
 
   @Get()
   async listPublic() {
+    const now = new Date();
     const agencies = await this.prisma.agency.findMany({
+      // An agency is part of the public directory only while its own
+      // agency subscription is paid, active, and not expired.
+      where: {
+        subscriptions: {
+          some: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } },
+        },
+      },
       select: {
         id: true, name: true, slug: true, description: true, bannerImageUrl: true,
         phone: true, email: true, county: true, area: true, createdAt: true,
@@ -73,8 +81,13 @@ export class AgenciesController {
   @Get(':slug')
   async getPublic(@Param('slug') slug: string) {
     const now = new Date();
-    const agency = await this.prisma.agency.findUnique({
-      where: { slug },
+    const agency = await this.prisma.agency.findFirst({
+      where: {
+        slug,
+        subscriptions: {
+          some: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } },
+        },
+      },
       select: {
         id: true, name: true, slug: true, description: true, bannerImageUrl: true,
         phone: true, email: true, county: true, area: true, createdAt: true,
