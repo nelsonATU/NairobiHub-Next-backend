@@ -56,6 +56,12 @@ export class SubscriptionsController {
     return this.subscriptions.getMyAgencySubscription(user.id);
   }
 
+  @Get('agency/payments/:paymentId/status')
+  @UseGuards(JwtAuthGuard)
+  getAgencyPaymentStatus(@CurrentUser() user: { id: string }, @Param('paymentId') paymentId: string) {
+    return this.subscriptions.getAgencyPaymentStatus(user.id, paymentId);
+  }
+
   @Post('checkout')
   @UseGuards(JwtAuthGuard)
   checkout(@CurrentUser() user: { id: string }, @Body() body: any) {
