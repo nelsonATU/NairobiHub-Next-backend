@@ -142,7 +142,8 @@ async function main() {
       features: ["30-day agency subscription", "Up to 30 active member adverts", "20 gallery photos per advert", "10 videos per advert", "Priority agency placement"],
     },
   ];
-\n  for (const plan of [...plans, ...agencyPlans]) {
+
+  for (const plan of [...plans, ...agencyPlans]) {
     await prisma.advertPlan.upsert({
       where: { slug: plan.slug },
       create: { ...plan, isActive: true, agencyOnly: plan.agencyOnly || false },
