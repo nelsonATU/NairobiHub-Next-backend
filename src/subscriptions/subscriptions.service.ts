@@ -395,7 +395,6 @@ export class SubscriptionsService {
             where: { agencyId: agencyPayment.subscription.agencyId, status: 'APPROVED' },
             select: { id: true },
             orderBy: { createdAt: 'asc' },
-            take: agencyPayment.subscription.plan.maxActiveAdverts,
           });
           if (eligibleAgencyListings.length) await tx.listing.updateMany({
             where: { id: { in: eligibleAgencyListings.map((item) => item.id) } },
@@ -489,7 +488,6 @@ export class SubscriptionsService {
             where: { agencyId, status: 'APPROVED' },
             select: { id: true },
             orderBy: { createdAt: 'asc' },
-            take: currentAgencyPlan.plan.maxActiveAdverts,
           });
           if (eligibleListings.length) await tx.listing.updateMany({
             where: { id: { in: eligibleListings.map((item) => item.id) } },
