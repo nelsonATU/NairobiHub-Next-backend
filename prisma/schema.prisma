@@ -254,6 +254,7 @@ model AdvertPlan {
   maxGalleryImages   Int      @default(10)
   maxVideos          Int      @default(5)
   featuredPlacement  Boolean  @default(false)
+  agencyOnly         Boolean  @default(false)
   priority           Int      @default(0)
   features           String[] @default([])
   isActive           Boolean  @default(true)
