@@ -378,25 +378,28 @@ export class SubscriptionsService {
       const agencyAmount = Number(agencyMetadata.find((item: any) => item.Name === 'Amount')?.Value || 0);
       const agencyReceipt = agencyMetadata.find((item: any) => item.Name === 'MpesaReceiptNumber')?.Value || null;
       if (Number(callback.ResultCode) !== 0 || agencyAmount !== agencyPayment.amountKsh) {
-        await this.prisma.agencyPayment.update({
-          where: { id: agencyPayment.id },
+        await this.prisma.agencyPayment.updateMany({
+          where: { id: agencyPayment.id, status: 'PENDING' },
           data: { status: 'FAILED', resultCode: Number(callback.ResultCode), resultDescription: callback.ResultDesc || 'Payment failed.' },
         });
         return { ResultCode: 0, ResultDesc: 'Callback acknowledged.' };
       }
       const paidAt = new Date();
-      const currentAgencySubscription = await this.prisma.agencySubscription.findFirst({
-        where: { agencyId: agencyPayment.subscription.agencyId, status: 'ACTIVE', expiresAt: { gt: paidAt } },
-        orderBy: { expiresAt: 'desc' },
-      });
-      const agencyStartsAt = currentAgencySubscription?.expiresAt && currentAgencySubscription.expiresAt > paidAt
-        ? currentAgencySubscription.expiresAt : paidAt;
-      const expiresAt = new Date(agencyStartsAt.getTime() + agencyPayment.subscription.plan.durationDays * 86400000);
-      await this.prisma.$transaction(async (tx) => {
-        await tx.agencyPayment.update({
-          where: { id: agencyPayment.id },
+      const activation = await this.prisma.$transaction(async (tx) => {
+        // Claim the pending payment atomically so a repeated/concurrent callback
+        // cannot activate the same subscription more than once.
+        const claimed = await tx.agencyPayment.updateMany({
+          where: { id: agencyPayment.id, status: 'PENDING' },
           data: { status: 'SUCCESS', resultCode: 0, resultDescription: callback.ResultDesc || 'Payment successful.', mpesaReceiptNumber: agencyReceipt, paidAt },
         });
+        if (claimed.count !== 1) return false;
+        const currentAgencySubscription = await tx.agencySubscription.findFirst({
+          where: { agencyId: agencyPayment.subscription.agencyId, status: 'ACTIVE', expiresAt: { gt: paidAt } },
+          orderBy: { expiresAt: 'desc' },
+        });
+        const agencyStartsAt = currentAgencySubscription?.expiresAt && currentAgencySubscription.expiresAt > paidAt
+          ? currentAgencySubscription.expiresAt : paidAt;
+        const expiresAt = new Date(agencyStartsAt.getTime() + agencyPayment.subscription.plan.durationDays * 86400000);
         await tx.agencySubscription.update({
           where: { id: agencyPayment.subscriptionId },
           data: { status: 'ACTIVE', startsAt: agencyStartsAt, expiresAt },
@@ -417,8 +420,9 @@ export class SubscriptionsService {
             data: { isPublished: true },
           });
         }
+        return true;
       });
-      return { ResultCode: 0, ResultDesc: 'Agency subscription activated.' };
+      return { ResultCode: 0, ResultDesc: activation ? 'Agency subscription activated.' : 'Callback acknowledged.' };
     }
     const payment = await this.prisma.advertPayment.findUnique({
       where: { checkoutRequestId: callback.CheckoutRequestID },
