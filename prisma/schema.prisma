@@ -181,7 +181,6 @@ model Agency {
   listings    Listing[]
   memberships AgencyMembership[]
   subscriptions AgencySubscription[]
-  payments AgencyPayment[]
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
