@@ -14,6 +14,9 @@ export class SubscriptionsController {
   @Get('plans')
   listPlans() { return this.subscriptions.listPlans(true); }
 
+  @Get('agency-plans')
+  listAgencyPlans() { return this.subscriptions.listAgencyPlans(); }
+
   @Get('admin/plans')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.SUPER_ADMIN)
