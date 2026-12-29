@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Buffer } from 'node:buffer';
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -157,6 +157,24 @@ export class SubscriptionsService {
     if (!agency) throw new NotFoundException('No agency is associated with this account.');
     if (!plan) throw new NotFoundException('This agency subscription plan is unavailable.');
     const phoneNumber = mpesaPhone(body.phoneNumber || agency.phone || '');
+    const existingPending = await this.prisma.agencySubscription.findFirst({
+      where: { agencyId: agency.id, status: 'PENDING_PAYMENT', payments: { some: { status: 'PENDING' } } },
+      include: { payments: { where: { status: 'PENDING' }, orderBy: { createdAt: 'desc' }, take: 1 } },
+      orderBy: { createdAt: 'desc' },
+    });
+    const existingPayment = existingPending?.payments?.[0];
+    if (existingPayment) {
+      if (!existingPayment.checkoutRequestId) {
+        throw new ConflictException('An agency payment request is already being initiated. Wait briefly and refresh the payment status.');
+      }
+      return {
+        paymentId: existingPayment.id,
+        subscriptionId: existingPending.id,
+        checkoutRequestId: existingPayment.checkoutRequestId,
+        paymentStatus: 'PENDING',
+        message: 'An M-Pesa request is already pending for this agency. Complete the existing prompt instead of starting another.',
+      };
+    }
     const credentials = await this.mpesaConfig();
     const subscription = await this.prisma.agencySubscription.create({
       data: {
@@ -193,7 +211,11 @@ export class SubscriptionsService {
         data: { checkoutRequestId: result.CheckoutRequestID, merchantRequestId: result.MerchantRequestID || null },
       });
       return {
-        subscriptionId: subscription.id, paymentStatus: 'PENDING',
+        paymentId: payment.id,
+        subscriptionId: subscription.id,
+        checkoutRequestId: result.CheckoutRequestID,
+        merchantRequestId: result.MerchantRequestID || null,
+        paymentStatus: 'PENDING',
         message: 'An M-Pesa prompt has been sent to your phone. Enter your PIN to complete the agency subscription.',
       };
     } catch (error: any) {
@@ -205,6 +227,32 @@ export class SubscriptionsService {
       if (error instanceof BadRequestException) throw error;
       throw new ServiceUnavailableException(error.message || 'M-Pesa payment could not be started. Try again later.');
     }
+  }
+
+  async getAgencyPaymentStatus(userId: string, paymentId: string) {
+    const payment = await this.prisma.agencyPayment.findFirst({
+      where: { id: paymentId, subscription: { agency: { ownerId: userId } } },
+      include: { subscription: { include: { plan: true } } },
+    });
+    if (!payment) throw new NotFoundException('Agency payment was not found.');
+    const now = new Date();
+    const subscription = payment.subscription;
+    const subscriptionActive = subscription.status === 'ACTIVE'
+      && Boolean(subscription.startsAt && subscription.startsAt <= now)
+      && Boolean(subscription.expiresAt && subscription.expiresAt > now);
+    return {
+      paymentId: payment.id,
+      subscriptionId: subscription.id,
+      planName: subscription.plan.name,
+      status: payment.status,
+      subscriptionStatus: subscriptionActive ? 'ACTIVE' : subscription.status,
+      resultCode: payment.resultCode,
+      resultDescription: payment.resultDescription,
+      mpesaReceiptNumber: payment.mpesaReceiptNumber,
+      paidAt: payment.paidAt,
+      checkoutRequestId: payment.checkoutRequestId,
+      updatedAt: payment.updatedAt,
+    };
   }
 
   async getMyAgencySubscription(userId: string) {
