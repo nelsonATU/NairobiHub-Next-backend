@@ -149,6 +149,77 @@ export class SubscriptionsService {
     }
   }
 
+  async agencyCheckout(userId: string, body: any) {
+    const [agency, plan] = await Promise.all([
+      this.prisma.agency.findUnique({ where: { ownerId: userId } }),
+      this.prisma.advertPlan.findFirst({ where: { id: body.planId, isActive: true, agencyOnly: true } }),
+    ]);
+    if (!agency) throw new NotFoundException('No agency is associated with this account.');
+    if (!plan) throw new NotFoundException('This agency subscription plan is unavailable.');
+    const phoneNumber = mpesaPhone(body.phoneNumber || agency.phone || '');
+    const credentials = await this.mpesaConfig();
+    const subscription = await this.prisma.agencySubscription.create({
+      data: {
+        agencyId: agency.id, planId: plan.id, status: 'PENDING_PAYMENT',
+        payments: { create: { amountKsh: plan.priceKsh, phoneNumber, provider: 'MPESA' } },
+      },
+      include: { payments: true },
+    });
+    const payment = subscription.payments[0];
+    try {
+      const token = await this.getMpesaToken(credentials);
+      const timestamp = mpesaTimestamp();
+      const password = Buffer.from(`${credentials.shortcode}${credentials.passkey}${timestamp}`).toString('base64');
+      const endpoint = credentials.environment === 'production'
+        ? 'https://api.safaricom.co.ke/mpesa/stkpush/v1/processrequest'
+        : 'https://sandbox.safaricom.co.ke/mpesa/stkpush/v1/processrequest';
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          BusinessShortCode: credentials.shortcode, Password: password, Timestamp: timestamp,
+          TransactionType: 'CustomerPayBillOnline', Amount: plan.priceKsh, PartyA: phoneNumber,
+          PartyB: credentials.shortcode, PhoneNumber: phoneNumber, CallBackURL: credentials.callbackUrl,
+          AccountReference: 'AGENCY-' + agency.id.slice(-8),
+          TransactionDesc: `Agency ${plan.name}`.slice(0, 13),
+        }),
+      });
+      const result: any = await response.json();
+      if (!response.ok || result.ResponseCode !== '0' || !result.CheckoutRequestID) {
+        throw new Error(result.errorMessage || result.ResponseDescription || 'M-Pesa could not start the payment.');
+      }
+      await this.prisma.agencyPayment.update({
+        where: { id: payment.id },
+        data: { checkoutRequestId: result.CheckoutRequestID, merchantRequestId: result.MerchantRequestID || null },
+      });
+      return {
+        subscriptionId: subscription.id, paymentStatus: 'PENDING',
+        message: 'An M-Pesa prompt has been sent to your phone. Enter your PIN to complete the agency subscription.',
+      };
+    } catch (error: any) {
+      await this.prisma.agencyPayment.update({
+        where: { id: payment.id },
+        data: { status: 'FAILED', resultDescription: error.message || 'Payment initiation failed.' },
+      });
+      await this.prisma.agencySubscription.update({ where: { id: subscription.id }, data: { status: 'CANCELLED' } });
+      if (error instanceof BadRequestException) throw error;
+      throw new ServiceUnavailableException(error.message || 'M-Pesa payment could not be started. Try again later.');
+    }
+  }
+
+  async getMyAgencySubscription(userId: string) {
+    const agency = await this.prisma.agency.findUnique({ where: { ownerId: userId }, select: { id: true } });
+    if (!agency) throw new NotFoundException('No agency is associated with this account.');
+    const subscriptions = await this.prisma.agencySubscription.findMany({
+      where: { agencyId: agency.id },
+      include: { plan: true, payments: { orderBy: { createdAt: 'desc' }, take: 1 } },
+      orderBy: { createdAt: 'desc' }, take: 10,
+    });
+    return { subscriptions, current: subscriptions.find(item =>
+      item.status === 'ACTIVE' && item.startsAt && item.startsAt <= new Date() && item.expiresAt && item.expiresAt > new Date()
+    ) || null };
+  }
+
   private encryptionKey() {
     const secret = process.env.MPESA_SETTINGS_ENCRYPTION_KEY || process.env.JWT_SECRET;
     if (!secret || secret.length < 32) {
@@ -249,6 +320,44 @@ export class SubscriptionsService {
     if (!expected || token !== expected) throw new BadRequestException('Invalid callback token.');
     const callback = body?.Body?.stkCallback;
     if (!callback?.CheckoutRequestID) throw new BadRequestException('Invalid M-Pesa callback payload.');
+    const agencyPayment = await this.prisma.agencyPayment.findUnique({
+      where: { checkoutRequestId: callback.CheckoutRequestID },
+      include: { subscription: { include: { plan: true, agency: true } } },
+    });
+    if (agencyPayment) {
+      if (agencyPayment.status !== 'PENDING') return { ResultCode: 0, ResultDesc: 'Callback acknowledged.' };
+      const agencyMetadata = callback.CallbackMetadata?.Item || [];
+      const agencyAmount = Number(agencyMetadata.find((item: any) => item.Name === 'Amount')?.Value || 0);
+      const agencyReceipt = agencyMetadata.find((item: any) => item.Name === 'MpesaReceiptNumber')?.Value || null;
+      if (Number(callback.ResultCode) !== 0 || agencyAmount !== agencyPayment.amountKsh) {
+        await this.prisma.agencyPayment.update({
+          where: { id: agencyPayment.id },
+          data: { status: 'FAILED', resultCode: Number(callback.ResultCode), resultDescription: callback.ResultDesc || 'Payment failed.' },
+        });
+        return { ResultCode: 0, ResultDesc: 'Callback acknowledged.' };
+      }
+      const paidAt = new Date();
+      const expiresAt = new Date(paidAt.getTime() + agencyPayment.subscription.plan.durationDays * 86400000);
+      await this.prisma.$transaction(async (tx) => {
+        await tx.agencyPayment.update({
+          where: { id: agencyPayment.id },
+          data: { status: 'SUCCESS', resultCode: 0, resultDescription: callback.ResultDesc || 'Payment successful.', mpesaReceiptNumber: agencyReceipt, paidAt },
+        });
+        await tx.agencySubscription.updateMany({
+          where: { agencyId: agencyPayment.subscription.agencyId, status: 'ACTIVE' },
+          data: { status: 'CANCELLED' },
+        });
+        await tx.agencySubscription.update({
+          where: { id: agencyPayment.subscriptionId },
+          data: { status: 'ACTIVE', startsAt: paidAt, expiresAt },
+        });
+        await tx.listing.updateMany({
+          where: { agencyId: agencyPayment.subscription.agencyId, status: 'APPROVED' },
+          data: { isPublished: true },
+        });
+      });
+      return { ResultCode: 0, ResultDesc: 'Agency subscription activated.' };
+    }
     const payment = await this.prisma.advertPayment.findUnique({
       where: { checkoutRequestId: callback.CheckoutRequestID },
       include: { subscription: { include: { plan: true, listing: true } } },
