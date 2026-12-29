@@ -25,7 +25,7 @@ export class SubscriptionsService {
 
   async listPlans(activeOnly = true) {
     return this.prisma.advertPlan.findMany({
-      where: activeOnly ? { isActive: true } : undefined,
+      where: activeOnly ? { isActive: true, agencyOnly: false } : undefined,
       orderBy: [{ sortOrder: 'asc' }, { priceKsh: 'asc' }],
     });
   }
@@ -58,7 +58,7 @@ export class SubscriptionsService {
       if (body[key] !== undefined) data[key] = body[key] === null ? null : String(body[key]).trim();
       else if (!partial && key === 'name') throw new BadRequestException('Plan name is required.');
     }
-    for (const key of ['featuredPlacement', 'isActive']) if (body[key] !== undefined) data[key] = Boolean(body[key]);
+    for (const key of ['featuredPlacement', 'isActive', 'agencyOnly']) if (body[key] !== undefined) data[key] = Boolean(body[key]);
     if (body.features !== undefined) {
       if (!Array.isArray(body.features) || body.features.some((item: any) => typeof item !== 'string')) {
         throw new BadRequestException('Plan features must be a list of text values.');
@@ -71,7 +71,7 @@ export class SubscriptionsService {
 
   async checkout(userId: string, body: any) {
     const [listing, plan] = await Promise.all([
-      this.prisma.listing.findFirst({ where: { id: body.listingId, ownerId: userId } }),
+      this.prisma.listing.findFirst({ where: { id: body.listingId, ownerId: userId, agencyId: null } }),
       this.prisma.advertPlan.findFirst({ where: { id: body.planId, isActive: true } }),
     ]);
     if (!listing) throw new NotFoundException('Advert not found in your account.');
