@@ -98,9 +98,14 @@ export class AgenciesController {
           },
           include: {
             media: { orderBy: { sortOrder: 'asc' } },
+            comments: {
+              where: { status: 'APPROVED', parentId: null },
+              include: { replies: { where: { status: 'APPROVED' }, orderBy: { createdAt: 'asc' } } },
+              orderBy: { createdAt: 'desc' },
+            },
             reviews: {
               where: { status: 'APPROVED' },
-              select: { id: true, authorName: true, rating: true, title: true, content: true, createdAt: true },
+              select: { id: true, authorName: true, title: true, content: true, createdAt: true },
               orderBy: { createdAt: 'desc' },
             },
           },
