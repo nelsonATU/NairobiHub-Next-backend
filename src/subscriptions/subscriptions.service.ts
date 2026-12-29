@@ -30,6 +30,13 @@ export class SubscriptionsService {
     });
   }
 
+  async listAgencyPlans() {
+    return this.prisma.advertPlan.findMany({
+      where: { isActive: true, agencyOnly: true },
+      orderBy: [{ sortOrder: 'asc' }, { priceKsh: 'asc' }],
+    });
+  }
+
   async createPlan(body: any) {
     const data = this.validatePlan(body);
     const slug = String(body.slug || body.name).toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
