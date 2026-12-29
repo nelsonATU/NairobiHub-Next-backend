@@ -331,7 +331,7 @@ model ListingReview {
   listing     Listing          @relation(fields: [listingId], references: [id], onDelete: Cascade)
   authorName  String
   authorEmail String?
-  rating      Int
+  rating      Int?
   title       String?
   content     String
   status      FeedbackStatus   @default(APPROVED)
