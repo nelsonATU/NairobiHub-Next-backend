@@ -114,14 +114,42 @@ async function main() {
     },
   ];
 
-  for (const plan of plans) {
+  // Agency plans are seeded separately from individual plans. Existing admin
+  // edits are preserved by the empty update object in the upsert below.
+  const agencyPlans = [
+    {
+      name: "Agency Starter", slug: "agency-starter",
+      description: "For agencies managing a small team of listings.",
+      priceKsh: 3000, durationDays: 30, maxActiveAdverts: 5,
+      maxGalleryImages: 10, maxVideos: 3, featuredPlacement: false, agencyOnly: true,
+      priority: 0, sortOrder: 10,
+      features: ["30-day agency subscription", "Up to 5 active member adverts", "10 gallery photos per advert", "3 videos per advert", "Agency manages member adverts"],
+    },
+    {
+      name: "Agency Growth", slug: "agency-growth",
+      description: "More capacity for growing agencies.",
+      priceKsh: 7500, durationDays: 30, maxActiveAdverts: 15,
+      maxGalleryImages: 15, maxVideos: 5, featuredPlacement: true, agencyOnly: true,
+      priority: 1, sortOrder: 11,
+      features: ["30-day agency subscription", "Up to 15 active member adverts", "15 gallery photos per advert", "5 videos per advert", "Featured agency placement"],
+    },
+    {
+      name: "Agency Enterprise", slug: "agency-enterprise",
+      description: "High-capacity plan for established agencies.",
+      priceKsh: 15000, durationDays: 30, maxActiveAdverts: 30,
+      maxGalleryImages: 20, maxVideos: 10, featuredPlacement: true, agencyOnly: true,
+      priority: 2, sortOrder: 12,
+      features: ["30-day agency subscription", "Up to 30 active member adverts", "20 gallery photos per advert", "10 videos per advert", "Priority agency placement"],
+    },
+  ];
+\n  for (const plan of [...plans, ...agencyPlans]) {
     await prisma.advertPlan.upsert({
       where: { slug: plan.slug },
-      create: { ...plan, isActive: true },
+      create: { ...plan, isActive: true, agencyOnly: plan.agencyOnly || false },
       update: {},
     });
   }
-  console.log(`Ensured ${plans.length} default advert subscription plans exist.`);
+  console.log(`Ensured ${plans.length} individual and ${agencyPlans.length} agency subscription plans exist.`);
 
   console.log(`Seeded/reconciled ${services.length} NairobiHub services and disabled legacy options.`);
 }
