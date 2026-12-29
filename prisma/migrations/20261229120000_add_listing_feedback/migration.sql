@@ -1,3 +1,4 @@
+-- Idempotent DDL allows recovery when a prior production attempt created enum types before failing.
 DO $$ BEGIN
   CREATE TYPE "FeedbackStatus" AS ENUM ('APPROVED', 'HIDDEN');
 EXCEPTION WHEN duplicate_object THEN NULL;
