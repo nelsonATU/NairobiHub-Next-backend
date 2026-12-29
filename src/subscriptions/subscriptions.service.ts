@@ -337,19 +337,21 @@ export class SubscriptionsService {
         return { ResultCode: 0, ResultDesc: 'Callback acknowledged.' };
       }
       const paidAt = new Date();
-      const expiresAt = new Date(paidAt.getTime() + agencyPayment.subscription.plan.durationDays * 86400000);
+      const currentAgencySubscription = await this.prisma.agencySubscription.findFirst({
+        where: { agencyId: agencyPayment.subscription.agencyId, status: 'ACTIVE', expiresAt: { gt: paidAt } },
+        orderBy: { expiresAt: 'desc' },
+      });
+      const agencyStartsAt = currentAgencySubscription?.expiresAt && currentAgencySubscription.expiresAt > paidAt
+        ? currentAgencySubscription.expiresAt : paidAt;
+      const expiresAt = new Date(agencyStartsAt.getTime() + agencyPayment.subscription.plan.durationDays * 86400000);
       await this.prisma.$transaction(async (tx) => {
         await tx.agencyPayment.update({
           where: { id: agencyPayment.id },
           data: { status: 'SUCCESS', resultCode: 0, resultDescription: callback.ResultDesc || 'Payment successful.', mpesaReceiptNumber: agencyReceipt, paidAt },
         });
-        await tx.agencySubscription.updateMany({
-          where: { agencyId: agencyPayment.subscription.agencyId, status: 'ACTIVE' },
-          data: { status: 'CANCELLED' },
-        });
         await tx.agencySubscription.update({
           where: { id: agencyPayment.subscriptionId },
-          data: { status: 'ACTIVE', startsAt: paidAt, expiresAt },
+          data: { status: 'ACTIVE', startsAt: agencyStartsAt, expiresAt },
         });
         await tx.listing.updateMany({
           where: { agencyId: agencyPayment.subscription.agencyId, status: 'APPROVED' },
@@ -409,10 +411,18 @@ export class SubscriptionsService {
       where: { status: 'ACTIVE', expiresAt: { lte: now } },
       select: { id: true, listingId: true },
     });
-    if (!due.length) return 0;
+    const dueAgency = await this.prisma.agencySubscription.findMany({
+      where: { status: 'ACTIVE', expiresAt: { lte: now } },
+      select: { id: true, agencyId: true },
+    });
+    if (!due.length && !dueAgency.length) return 0;
     await this.prisma.$transaction(async (tx) => {
-      await tx.advertSubscription.updateMany({
+      if (due.length) await tx.advertSubscription.updateMany({
         where: { id: { in: due.map((item) => item.id) } },
+        data: { status: 'EXPIRED' },
+      });
+      if (dueAgency.length) await tx.agencySubscription.updateMany({
+        where: { id: { in: dueAgency.map((item) => item.id) } },
         data: { status: 'EXPIRED' },
       });
       for (const listingId of [...new Set(due.map((item) => item.listingId))]) {
@@ -422,7 +432,7 @@ export class SubscriptionsService {
         if (!stillActive) await tx.listing.update({ where: { id: listingId }, data: { isPublished: false } });
       }
     });
-    return due.length;
+    return due.length + dueAgency.length;
   }
 
   async getMySubscriptions(userId: string) {
