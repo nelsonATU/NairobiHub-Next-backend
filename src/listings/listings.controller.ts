@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { MediaType, UserRole } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -78,35 +78,84 @@ export class ListingsController {
       });
   }
 
-  // Public video directory: only videos belonging to approved, published adverts
-  // with an unexpired active subscription are returned.
+  // Public, paginated video feed. Independent model listings require their own
+  // active advert subscription; agency listings require the agency's active subscription.
   @Get('videos')
-  async listPublishedVideos() {
+  async listPublishedVideos(@Query('page') pageValue = '1', @Query('limit') limitValue = '12') {
+    const page = Math.max(1, Number.parseInt(pageValue, 10) || 1);
+    const limit = Math.min(30, Math.max(1, Number.parseInt(limitValue, 10) || 12));
     const now = new Date();
-    const listings = await this.prisma.listing.findMany({
+    const where = {
+      type: MediaType.VIDEO,
+      listing: {
+        is: {
+          status: 'APPROVED',
+          isPublished: true,
+          OR: [
+            { agencyId: null, subscriptions: { some: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } } } },
+            { agencyId: { not: null }, agency: { is: { subscriptions: { some: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } } } } } },
+          ],
+        },
+      },
+    };
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.listingMedia.findMany({
+        where,
+        include: {
+          listing: {
+            select: {
+              id: true, slug: true, name: true, county: true, area: true, listingType: true,
+              agency: { select: { id: true, name: true, slug: true } },
+            },
+          },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      this.prisma.listingMedia.count({ where }),
+    ]);
+    return {
+      videos: items.map((media) => ({
+        id: media.id, url: media.url, viewCount: media.viewCount,
+        createdAt: media.createdAt,
+        listingId: media.listing.id, slug: media.listing.slug, name: media.listing.name,
+        county: media.listing.county, area: media.listing.area,
+        listingType: media.listing.listingType,
+        agency: media.listing.agency,
+      })),
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit), hasNextPage: page * limit < total },
+    };
+  }
+
+  // A view is counted when a video becomes meaningfully visible in the feed.
+  // The client submits once per media item per feed session.
+  @Post('videos/:mediaId/view')
+  async countVideoView(@Param('mediaId') mediaId: string) {
+    const media = await this.prisma.listingMedia.findFirst({
       where: {
-        status: 'APPROVED',
-        isPublished: true,
-        OR: [
-          { agencyId: null, subscriptions: { some: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } } } },
-          { agencyId: { not: null }, agency: { subscriptions: { some: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } } } } },
-        ],
-        media: { some: { type: MediaType.VIDEO } },
+        id: mediaId,
+        type: MediaType.VIDEO,
+        listing: {
+          is: {
+            status: 'APPROVED',
+            isPublished: true,
+            OR: [
+              { agencyId: null, subscriptions: { some: { status: 'ACTIVE', startsAt: { lte: new Date() }, expiresAt: { gt: new Date() } } } },
+              { agencyId: { not: null }, agency: { is: { subscriptions: { some: { status: 'ACTIVE', startsAt: { lte: new Date() }, expiresAt: { gt: new Date() } } } } } },
+            ],
+          },
+        },
       },
-      select: {
-        id: true, slug: true, name: true, county: true, area: true,
-        media: { where: { type: MediaType.VIDEO }, orderBy: { sortOrder: 'asc' } },
-        subscriptions: { where: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } }, include: { plan: true }, take: 1 },
-        agency: { include: { subscriptions: { where: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } }, include: { plan: true }, take: 1 } } },
-      },
-      orderBy: { updatedAt: 'desc' },
+      select: { id: true },
     });
-    return listings.flatMap((listing) => listing.media.map((media) => ({
-      id: media.id, url: media.url, listingId: listing.id, slug: listing.slug,
-      name: listing.name, county: listing.county, area: listing.area,
-      subscriptionTier: planTier(listing.subscriptions[0]?.plan || listing.agency?.subscriptions[0]?.plan),
-      createdAt: media.createdAt,
-    })));
+    if (!media) throw new NotFoundException('Video not found or no longer available.');
+    const updated = await this.prisma.listingMedia.update({
+      where: { id: mediaId },
+      data: { viewCount: { increment: 1 } },
+      select: { viewCount: true },
+    });
+    return { mediaId, viewCount: updated.viewCount };
   }
 
   // Models upload additional media after choosing and activating a plan.
