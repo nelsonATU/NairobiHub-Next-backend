@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { MediaType, UserRole } from '@prisma/client';
+import { ListingStatus, MediaType, Prisma, SubscriptionStatus, UserRole } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -85,15 +85,15 @@ export class ListingsController {
     const page = Math.max(1, Number.parseInt(pageValue, 10) || 1);
     const limit = Math.min(30, Math.max(1, Number.parseInt(limitValue, 10) || 12));
     const now = new Date();
-    const where = {
+    const where: Prisma.ListingMediaWhereInput = {
       type: MediaType.VIDEO,
       listing: {
         is: {
-          status: 'APPROVED',
+          status: ListingStatus.APPROVED,
           isPublished: true,
           OR: [
-            { agencyId: null, subscriptions: { some: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } } } },
-            { agencyId: { not: null }, agency: { is: { subscriptions: { some: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } } } } } },
+            { agencyId: null, subscriptions: { some: { status: SubscriptionStatus.ACTIVE, startsAt: { lte: now }, expiresAt: { gt: now } } } },
+            { agencyId: { not: null }, agency: { is: { subscriptions: { some: { status: SubscriptionStatus.ACTIVE, startsAt: { lte: now }, expiresAt: { gt: now } } } } } },
           ],
         },
       },
