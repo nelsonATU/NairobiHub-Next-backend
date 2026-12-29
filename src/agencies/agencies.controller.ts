@@ -95,16 +95,9 @@ export class AgenciesController {
           where: {
             status: 'APPROVED',
             isPublished: true,
-            subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } },
           },
           include: {
             media: { orderBy: { sortOrder: 'asc' } },
-            subscriptions: {
-              where: { status: 'ACTIVE', expiresAt: { gt: now } },
-              include: { plan: true },
-              orderBy: { expiresAt: 'desc' },
-              take: 1,
-            },
           },
           orderBy: { updatedAt: 'desc' },
         },
