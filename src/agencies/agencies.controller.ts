@@ -20,6 +20,7 @@ export class AgenciesController {
       },
       select: {
         id: true, name: true, slug: true, description: true, bannerImageUrl: true,
+        services: true, workingDays: true, faqs: true,
         phone: true, email: true, county: true, area: true, createdAt: true,
         memberships: {
           where: { status: 'ACTIVE' },
@@ -41,6 +42,7 @@ export class AgenciesController {
   @UseGuards(JwtAuthGuard)
   async create(@CurrentUser() user: { id: string }, @Body() body: {
     name: string; description?: string; phone: string; email?: string; areaId: string; bannerImageUrl: string;
+    services?: string[]; workingDays?: string[]; faqs?: { question: string; answer: string }[];
   }) {
     const account = await this.prisma.user.findUnique({ where: { id: user.id }, include: { agency: true } });
     if (!account || !account.isActive) throw new ForbiddenException('Account is unavailable');
@@ -59,6 +61,9 @@ export class AgenciesController {
         name: body.name.trim(), slug: slugBase + '-' + user.id.slice(-6),
         description: body.description?.trim() || null, bannerImageUrl: body.bannerImageUrl.trim(), phone: body.phone.trim(),
         email: body.email?.trim().toLowerCase() || account.email,
+        services: Array.isArray(body.services) ? [...new Set(body.services.map(value => String(value).trim()).filter(Boolean))].slice(0, 40) : [],
+        workingDays: Array.isArray(body.workingDays) ? [...new Set(body.workingDays.filter(value => ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].includes(value)))].slice(0, 7) : [],
+        faqs: Array.isArray(body.faqs) ? body.faqs.filter(item => item && typeof item.question === 'string' && typeof item.answer === 'string').map(item => ({ question: item.question.trim().slice(0, 160), answer: item.answer.trim().slice(0, 600) })).filter(item => item.question && item.answer).slice(0, 10) : [],
         areaId: area.id, county: area.county.name, area: area.name, ownerId: user.id,
       }});
       await tx.user.update({ where: { id: user.id }, data: { role: 'AGENCY_ADMIN' } });
