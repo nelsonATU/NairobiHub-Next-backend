@@ -354,7 +354,17 @@ export class SubscriptionsService {
           data: { status: 'ACTIVE', startsAt: agencyStartsAt, expiresAt },
         });
         await tx.listing.updateMany({
+          where: { agencyId: agencyPayment.subscription.agencyId },
+          data: { isPublished: false },
+        });
+        const eligibleAgencyListings = await tx.listing.findMany({
           where: { agencyId: agencyPayment.subscription.agencyId, status: 'APPROVED' },
+          select: { id: true },
+          orderBy: { createdAt: 'asc' },
+          take: agencyPayment.subscription.plan.maxActiveAdverts,
+        });
+        if (eligibleAgencyListings.length) await tx.listing.updateMany({
+          where: { id: { in: eligibleAgencyListings.map((item) => item.id) } },
           data: { isPublished: true },
         });
       });
