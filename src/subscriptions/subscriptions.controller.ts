@@ -43,6 +43,19 @@ export class SubscriptionsController {
   @Roles(UserRole.SUPER_ADMIN)
   saveMpesaSettings(@Body() body: any) { return this.subscriptions.saveMpesaSettings(body); }
 
+
+  @Post('agency-checkout')
+  @UseGuards(JwtAuthGuard)
+  agencyCheckout(@CurrentUser() user: { id: string }, @Body() body: any) {
+    return this.subscriptions.agencyCheckout(user.id, body);
+  }
+
+  @Get('agency/mine')
+  @UseGuards(JwtAuthGuard)
+  getMyAgencySubscription(@CurrentUser() user: { id: string }) {
+    return this.subscriptions.getMyAgencySubscription(user.id);
+  }
+
   @Post('checkout')
   @UseGuards(JwtAuthGuard)
   checkout(@CurrentUser() user: { id: string }, @Body() body: any) {
