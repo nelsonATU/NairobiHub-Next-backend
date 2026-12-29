@@ -98,6 +98,11 @@ export class AgenciesController {
           },
           include: {
             media: { orderBy: { sortOrder: 'asc' } },
+            reviews: {
+              where: { status: 'APPROVED' },
+              select: { id: true, authorName: true, rating: true, title: true, content: true, createdAt: true },
+              orderBy: { createdAt: 'desc' },
+            },
           },
           orderBy: { updatedAt: 'desc' },
         },
