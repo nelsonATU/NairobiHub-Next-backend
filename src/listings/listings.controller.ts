@@ -53,7 +53,7 @@ export class ListingsController {
         isPublished: true,
         OR: [
           { agencyId: null, subscriptions: { some: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } } } },
-          { agencyId: { not: null }, agency: { subscriptions: { some: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } } } } },
+          { agencyId: { not: null }, agency: { is: { subscriptions: { some: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } } } } } },
         ],
       },
       include: {
