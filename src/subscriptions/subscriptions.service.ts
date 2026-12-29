@@ -431,6 +431,12 @@ export class SubscriptionsService {
         });
         if (!stillActive) await tx.listing.update({ where: { id: listingId }, data: { isPublished: false } });
       }
+      for (const agencyId of [...new Set(dueAgency.map((item) => item.agencyId))]) {
+        const stillActive = await tx.agencySubscription.count({
+          where: { agencyId, status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } },
+        });
+        if (!stillActive) await tx.listing.updateMany({ where: { agencyId }, data: { isPublished: false } });
+      }
     });
     return due.length + dueAgency.length;
   }
