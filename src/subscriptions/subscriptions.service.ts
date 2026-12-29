@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Buffer } from 'node:buffer';
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -149,40 +149,6 @@ export class SubscriptionsService {
     }
   }
 
-  private async queryStkPushStatus(
-    credentials: { shortcode: string; passkey: string; environment: string; consumerKey: string; consumerSecret: string; callbackUrl: string; callbackToken: string },
-    checkoutRequestId: string,
-  ): Promise<{ kind: 'success' | 'pending' | 'terminal-failure' | 'unknown'; resultCode?: number; description?: string }> {
-    const base = credentials.environment === 'production' ? 'https://api.safaricom.co.ke' : 'https://sandbox.safaricom.co.ke';
-    try {
-      const token = await this.getMpesaToken(credentials);
-      const timestamp = mpesaTimestamp();
-      const password = Buffer.from(`${credentials.shortcode}${credentials.passkey}${timestamp}`).toString('base64');
-      const response = await fetch(`${base}/mpesa/stkpushquery/v1/query`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          BusinessShortCode: credentials.shortcode,
-          Password: password,
-          Timestamp: timestamp,
-          CheckoutRequestID: checkoutRequestId,
-        }),
-      });
-      const result: any = await response.json().catch(() => null);
-      if (!response.ok || !result || result.ResponseCode !== '0' || result.ResultCode === undefined) {
-        return { kind: 'unknown', description: result?.errorMessage || result?.ResponseDescription || 'Safaricom status is not yet available.' };
-      }
-      const resultCode = Number(result.ResultCode);
-      if (resultCode === 0) return { kind: 'success', resultCode, description: result.ResultDesc };
-      // Daraja uses 4999 while the customer transaction is still processing.
-      if (resultCode === 4999) return { kind: 'pending', resultCode, description: result.ResultDesc };
-      return { kind: 'terminal-failure', resultCode, description: result.ResultDesc };
-    } catch {
-      // A failed status query is not proof that the original payment failed.
-      return { kind: 'unknown', description: 'Unable to verify the previous STK request with Safaricom.' };
-    }
-  }
-
   async agencyCheckout(userId: string, body: any) {
     const [agency, plan] = await Promise.all([
       this.prisma.agency.findUnique({ where: { ownerId: userId } }),
@@ -192,49 +158,6 @@ export class SubscriptionsService {
     if (!plan) throw new NotFoundException('This agency subscription plan is unavailable.');
     const phoneNumber = mpesaPhone(body.phoneNumber || agency.phone || '');
     const credentials = await this.mpesaConfig();
-    const existingPending = await this.prisma.agencySubscription.findFirst({
-      where: { agencyId: agency.id, status: 'PENDING_PAYMENT', payments: { some: { status: 'PENDING' } } },
-      include: { payments: { where: { status: 'PENDING' }, orderBy: { createdAt: 'desc' }, take: 1 } },
-      orderBy: { createdAt: 'desc' },
-    });
-    const existingPayment = existingPending?.payments?.[0];
-    if (existingPayment) {
-      if (!existingPayment.checkoutRequestId) {
-        throw new ConflictException('An agency payment request is already being initiated. Wait briefly and refresh the payment status.');
-      }
-
-      // Never assume a stored PENDING row means the customer still has a live
-      // prompt. Ask Daraja first; only a confirmed terminal failure makes this
-      // payment retryable. Query/network errors are treated as indeterminate,
-      // so we do not risk issuing a duplicate charge.
-      const previousStatus = await this.queryStkPushStatus(credentials, existingPayment.checkoutRequestId);
-      if (previousStatus.kind === 'terminal-failure') {
-        await this.prisma.$transaction(async (tx) => {
-          await tx.agencyPayment.updateMany({
-            where: { id: existingPayment.id, status: 'PENDING' },
-            data: {
-              status: 'FAILED',
-              resultCode: previousStatus.resultCode,
-              resultDescription: previousStatus.description || 'Safaricom confirmed that the previous STK request did not complete.',
-            },
-          });
-          await tx.agencySubscription.updateMany({
-            where: { id: existingPending.id, status: 'PENDING_PAYMENT' },
-            data: { status: 'CANCELLED' },
-          });
-        });
-      } else {
-        return {
-          paymentId: existingPayment.id,
-          subscriptionId: existingPending.id,
-          checkoutRequestId: existingPayment.checkoutRequestId,
-          paymentStatus: 'PENDING',
-          message: previousStatus.kind === 'success'
-            ? 'Safaricom reports that this payment was processed. We are waiting for the payment confirmation callback; do not submit another payment.'
-            : 'The previous M-Pesa request is still pending or its status cannot yet be confirmed. No duplicate prompt was sent. Refresh the payment status or try again later.',
-        };
-      }
-    }
     const subscription = await this.prisma.agencySubscription.create({
       data: {
         agencyId: agency.id, planId: plan.id, status: 'PENDING_PAYMENT',
