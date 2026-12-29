@@ -22,15 +22,23 @@ export class ListingsController {
   @Roles(UserRole.SUPER_ADMIN)
   async moderate(@Param('id') id: string, @Body() body: { status: 'APPROVED' | 'REJECTED' | 'SUSPENDED' | 'PENDING' | 'DRAFT' }) {
     const status = body.status;
-    const activeSubscription = await this.prisma.advertSubscription.findFirst({
-      where: { listingId: id, status: 'ACTIVE', expiresAt: { gt: new Date() } },
-    });
-    if (status === 'APPROVED' && !activeSubscription) {
+    const listing = await this.prisma.listing.findUnique({ where: { id }, select: { id: true, agencyId: true } });
+    if (!listing) throw new NotFoundException('Advert not found.');
+    const now = new Date();
+    const [activeSubscription, activeAgencySubscription] = await Promise.all([
+      this.prisma.advertSubscription.findFirst({
+        where: { listingId: id, status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } },
+      }),
+      listing.agencyId ? this.prisma.agencySubscription.findFirst({
+        where: { agencyId: listing.agencyId, status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } },
+      }) : Promise.resolve(null),
+    ]);
+    if (status === 'APPROVED' && !activeSubscription && !activeAgencySubscription && !listing.agencyId) {
       throw new BadRequestException('This advert cannot be activated until it has a valid, paid subscription.');
     }
     return this.prisma.listing.update({
       where: { id },
-      data: { status, isPublished: status === 'APPROVED' },
+      data: { status, isPublished: status === 'APPROVED' && Boolean(activeSubscription || activeAgencySubscription) },
     });
   }
 
@@ -43,21 +51,25 @@ export class ListingsController {
       where: {
         status: 'APPROVED',
         isPublished: true,
-        subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } },
+        OR: [
+          { agencyId: null, subscriptions: { some: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } } } },
+          { agencyId: { not: null }, agency: { subscriptions: { some: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } } } } },
+        ],
       },
       include: {
         media: { orderBy: { sortOrder: 'asc' } },
         subscriptions: {
-          where: { status: 'ACTIVE', expiresAt: { gt: now } },
+          where: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } },
           include: { plan: true },
           orderBy: { expiresAt: 'desc' },
           take: 1,
         },
+        agency: { include: { subscriptions: { where: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } }, include: { plan: true }, orderBy: { expiresAt: 'desc' }, take: 1 } } },
       },
       orderBy: { updatedAt: 'desc' },
     });
     return listings
-      .map((listing) => ({ ...listing, subscriptionTier: planTier(listing.subscriptions[0]?.plan) }))
+      .map((listing) => ({ ...listing, subscriptionTier: planTier(listing.subscriptions[0]?.plan || listing.agency?.subscriptions[0]?.plan) }))
       .sort((a, b) => {
         const order: Record<string, number> = { VIP: 0, PREMIUM: 1, REGULAR: 2 };
         return order[a.subscriptionTier] - order[b.subscriptionTier]
