@@ -353,20 +353,22 @@ export class SubscriptionsService {
           where: { id: agencyPayment.subscriptionId },
           data: { status: 'ACTIVE', startsAt: agencyStartsAt, expiresAt },
         });
-        await tx.listing.updateMany({
-          where: { agencyId: agencyPayment.subscription.agencyId },
-          data: { isPublished: false },
-        });
-        const eligibleAgencyListings = await tx.listing.findMany({
-          where: { agencyId: agencyPayment.subscription.agencyId, status: 'APPROVED' },
-          select: { id: true },
-          orderBy: { createdAt: 'asc' },
-          take: agencyPayment.subscription.plan.maxActiveAdverts,
-        });
-        if (eligibleAgencyListings.length) await tx.listing.updateMany({
-          where: { id: { in: eligibleAgencyListings.map((item) => item.id) } },
-          data: { isPublished: true },
-        });
+        if (agencyStartsAt <= paidAt) {
+          await tx.listing.updateMany({
+            where: { agencyId: agencyPayment.subscription.agencyId },
+            data: { isPublished: false },
+          });
+          const eligibleAgencyListings = await tx.listing.findMany({
+            where: { agencyId: agencyPayment.subscription.agencyId, status: 'APPROVED' },
+            select: { id: true },
+            orderBy: { createdAt: 'asc' },
+            take: agencyPayment.subscription.plan.maxActiveAdverts,
+          });
+          if (eligibleAgencyListings.length) await tx.listing.updateMany({
+            where: { id: { in: eligibleAgencyListings.map((item) => item.id) } },
+            data: { isPublished: true },
+          });
+        }
       });
       return { ResultCode: 0, ResultDesc: 'Agency subscription activated.' };
     }
@@ -442,10 +444,24 @@ export class SubscriptionsService {
         if (!stillActive) await tx.listing.update({ where: { id: listingId }, data: { isPublished: false } });
       }
       for (const agencyId of [...new Set(dueAgency.map((item) => item.agencyId))]) {
-        const stillActive = await tx.agencySubscription.count({
+        const currentAgencyPlan = await tx.agencySubscription.findFirst({
           where: { agencyId, status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } },
+          include: { plan: true },
+          orderBy: { startsAt: 'desc' },
         });
-        if (!stillActive) await tx.listing.updateMany({ where: { agencyId }, data: { isPublished: false } });
+        await tx.listing.updateMany({ where: { agencyId }, data: { isPublished: false } });
+        if (currentAgencyPlan) {
+          const eligibleListings = await tx.listing.findMany({
+            where: { agencyId, status: 'APPROVED' },
+            select: { id: true },
+            orderBy: { createdAt: 'asc' },
+            take: currentAgencyPlan.plan.maxActiveAdverts,
+          });
+          if (eligibleListings.length) await tx.listing.updateMany({
+            where: { id: { in: eligibleListings.map((item) => item.id) } },
+            data: { isPublished: true },
+          });
+        }
       }
     });
     return due.length + dueAgency.length;
