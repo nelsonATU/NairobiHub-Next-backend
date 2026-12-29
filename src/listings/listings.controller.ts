@@ -87,20 +87,24 @@ export class ListingsController {
       where: {
         status: 'APPROVED',
         isPublished: true,
-        subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } },
+        OR: [
+          { agencyId: null, subscriptions: { some: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } } } },
+          { agencyId: { not: null }, agency: { subscriptions: { some: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } } } } },
+        ],
         media: { some: { type: MediaType.VIDEO } },
       },
       select: {
         id: true, slug: true, name: true, county: true, area: true,
         media: { where: { type: MediaType.VIDEO }, orderBy: { sortOrder: 'asc' } },
-        subscriptions: { where: { status: 'ACTIVE', expiresAt: { gt: now } }, include: { plan: true }, take: 1 },
+        subscriptions: { where: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } }, include: { plan: true }, take: 1 },
+        agency: { include: { subscriptions: { where: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } }, include: { plan: true }, take: 1 } } },
       },
       orderBy: { updatedAt: 'desc' },
     });
     return listings.flatMap((listing) => listing.media.map((media) => ({
       id: media.id, url: media.url, listingId: listing.id, slug: listing.slug,
       name: listing.name, county: listing.county, area: listing.area,
-      subscriptionTier: planTier(listing.subscriptions[0]?.plan),
+      subscriptionTier: planTier(listing.subscriptions[0]?.plan || listing.agency?.subscriptions[0]?.plan),
       createdAt: media.createdAt,
     })));
   }
@@ -173,11 +177,18 @@ export class ListingsController {
     const listing = await this.prisma.listing.findFirst({
       where: {
         slug, status: 'APPROVED', isPublished: true,
-        subscriptions: { some: { status: 'ACTIVE', expiresAt: { gt: now } } },
+        OR: [
+          { agencyId: null, subscriptions: { some: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } } } },
+          { agencyId: { not: null }, agency: { subscriptions: { some: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } } } } },
+        ],
       },
-      include: { media: { orderBy: { sortOrder: 'asc' } }, subscriptions: { where: { status: 'ACTIVE', expiresAt: { gt: now } }, include: { plan: true }, take: 1 } },
+      include: {
+        media: { orderBy: { sortOrder: 'asc' } },
+        subscriptions: { where: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } }, include: { plan: true }, take: 1 },
+        agency: { include: { subscriptions: { where: { status: 'ACTIVE', startsAt: { lte: now }, expiresAt: { gt: now } }, include: { plan: true }, take: 1 } } },
+      },
     });
     if (!listing) throw new NotFoundException('Advert not found or no longer active.');
-    return { ...listing, subscriptionTier: planTier(listing.subscriptions[0]?.plan) };
+    return { ...listing, subscriptionTier: planTier(listing.subscriptions[0]?.plan || listing.agency?.subscriptions[0]?.plan) };
   }
 }
