@@ -235,6 +235,7 @@ model ListingMedia {
   url       String
   type      MediaType
   sortOrder Int       @default(0)
+  viewCount Int       @default(0)
   listingId String
   listing   Listing   @relation(fields: [listingId], references: [id], onDelete: Cascade)
   createdAt DateTime  @default(now())
