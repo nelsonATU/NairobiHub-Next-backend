@@ -12,7 +12,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
-    "vercel-build": "if [ \"$AGENCY_BANNER_MIGRATION_RECOVERY\" = \"1\" ]; then prisma migrate resolve --rolled-back 20261227100000_add_agency_banner_image; fi && prisma migrate deploy && prisma generate && prisma db seed && nest build"
+    "vercel-build": "if [ \"$AGENCY_BANNER_MIGRATION_RECOVERY\" = \"1\" ]; then prisma migrate resolve --rolled-back 20261227100000_add_agency_banner_image; fi && if [ \"$FEEDBACK_MIGRATION_RECOVERY\" = \"1\" ]; then prisma migrate resolve --rolled-back 20261229120000_add_listing_feedback; fi && prisma migrate deploy && prisma generate && prisma db seed && nest build"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",
