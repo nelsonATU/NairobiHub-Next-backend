@@ -69,12 +69,11 @@ export class FeedbackController {
     await this.listing(targetId);
     if (clean(body.website, 200)) return { success: true };
     const authorName = clean(body.authorName, 60), authorEmail = clean(body.authorEmail, 254), content = clean(body.content, 1500);
-    const rating = Number(body.rating);
-    if (authorName.length < 2 || content.length < 10 || !Number.isInteger(rating) || rating < 1 || rating > 5) throw new BadRequestException('Provide your name, a 1–5 star rating and a review of at least 10 characters.');
+    if (authorName.length < 2 || content.length < 10) throw new BadRequestException('Provide your name and a review of at least 10 characters.');
     const since = new Date(); since.setHours(0, 0, 0, 0);
     const duplicate = await this.prisma.listingReview.findFirst({ where: { listingId: targetId, authorName: { equals: authorName, mode: 'insensitive' }, ...(authorEmail ? { authorEmail: { equals: authorEmail, mode: 'insensitive' } } : {}), createdAt: { gte: since } } });
     if (duplicate) throw new BadRequestException('You have already submitted a review for this listing today.');
-    return this.prisma.listingReview.create({ data: { listingId: targetId, authorName, authorEmail: authorEmail || null, rating, title: clean(body.title, 100) || null, content } });
+    return this.prisma.listingReview.create({ data: { listingId: targetId, authorName, authorEmail: authorEmail || null, title: clean(body.title, 100) || null, content } });
   }
 
   @Post('comments/:commentId/replies')
