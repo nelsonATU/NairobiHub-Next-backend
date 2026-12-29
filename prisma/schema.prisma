@@ -170,6 +170,9 @@ model Agency {
   slug        String    @unique
   description String?
   bannerImageUrl String?
+  services    String[]  @default([])
+  workingDays String[]  @default([])
+  faqs        Json      @default("[]")
   phone       String?
   email       String?
   county      String?
