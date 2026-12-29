@@ -133,16 +133,17 @@ export class ListingsController {
       where: { id, ownerId: user.id },
       include: {
         subscriptions: {
-          where: { status: 'ACTIVE', expiresAt: { gt: new Date() } },
+          where: { status: 'ACTIVE', startsAt: { lte: new Date() }, expiresAt: { gt: new Date() } },
           include: { plan: true },
           orderBy: { expiresAt: 'desc' },
           take: 1,
         },
+        agency: { include: { subscriptions: { where: { status: 'ACTIVE', startsAt: { lte: new Date() }, expiresAt: { gt: new Date() } }, include: { plan: true }, orderBy: { expiresAt: 'desc' }, take: 1 } } },
         media: { select: { type: true, sortOrder: true } },
       },
     });
     if (!listing) throw new NotFoundException('Advert not found in your account.');
-    const activeSubscription = listing.subscriptions[0];
+    const activeSubscription = listing.subscriptions[0] || listing.agency?.subscriptions[0];
     if (!activeSubscription) throw new ForbiddenException('An active subscription is required before uploading additional advert media.');
     const plan = activeSubscription.plan;
     const imageCount = listing.media.filter((item) => item.type === MediaType.IMAGE).length;
