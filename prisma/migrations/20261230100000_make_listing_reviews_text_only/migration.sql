@@ -1,0 +1,1 @@
+ALTER TABLE "ListingReview" ALTER COLUMN "rating" DROP NOT NULL;
