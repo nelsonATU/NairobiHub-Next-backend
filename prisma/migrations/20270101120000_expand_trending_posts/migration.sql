@@ -1,0 +1,14 @@
+CREATE TYPE "TrendingPostType" AS ENUM ('VIDEO', 'IMAGE', 'ARTICLE');
+ALTER TABLE "TrendingVideo" ADD COLUMN "slug" TEXT;
+ALTER TABLE "TrendingVideo" ADD COLUMN "type" "TrendingPostType" NOT NULL DEFAULT 'VIDEO';
+ALTER TABLE "TrendingVideo" ADD COLUMN "content" TEXT;
+ALTER TABLE "TrendingVideo" ADD COLUMN "category" TEXT;
+ALTER TABLE "TrendingVideo" ADD COLUMN "tags" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];
+ALTER TABLE "TrendingVideo" ADD COLUMN "imageUrls" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];
+ALTER TABLE "TrendingVideo" ADD COLUMN "isFeatured" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "TrendingVideo" ADD COLUMN "publishedAt" TIMESTAMP(3);
+UPDATE "TrendingVideo" SET "slug" = 'trending-' || "id" WHERE "slug" IS NULL;
+ALTER TABLE "TrendingVideo" ALTER COLUMN "slug" SET NOT NULL;
+ALTER TABLE "TrendingVideo" ALTER COLUMN "videoUrl" DROP NOT NULL;
+CREATE UNIQUE INDEX "TrendingVideo_slug_key" ON "TrendingVideo"("slug");
+UPDATE "TrendingVideo" SET "publishedAt" = "createdAt" WHERE "status" = 'PUBLISHED';
