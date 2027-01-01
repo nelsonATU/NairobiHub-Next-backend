@@ -6,7 +6,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 
-type PostBody = { media?: Array<{ type: 'IMAGE' | 'VIDEO'; url: string; description?: string; sortOrder?: number }>; title?: string; slug?: string; type?: TrendingPostType; description?: string; content?: string; category?: string; tags?: string[]; videoUrl?: string | null; imageUrls?: string[]; thumbnailUrl?: string | null; priority?: number; isFeatured?: boolean; status?: TrendingVideoStatus };
+type PostBody = { media?: Array<{ type: 'IMAGE' | 'VIDEO'; url: string; thumbnailUrl?: string | null; description?: string; sortOrder?: number }>; title?: string; slug?: string; type?: TrendingPostType; description?: string; content?: string; category?: string; tags?: string[]; videoUrl?: string | null; imageUrls?: string[]; thumbnailUrl?: string | null; priority?: number; isFeatured?: boolean; status?: TrendingVideoStatus };
 const https = (value?: string | null) => !value || /^https:\/\//i.test(value);
 const slugify = (value: string) => value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 150);
 
@@ -108,10 +108,10 @@ export class TrendingController {
     if (type === TrendingPostType.IMAGE && !(body.imageUrls?.length)) throw new BadRequestException('An image post requires at least one image.');
     if (type === TrendingPostType.ARTICLE && !body.content?.trim()) throw new BadRequestException('An article requires written content.');
     if (!https(body.videoUrl) || !https(body.thumbnailUrl) || (body.imageUrls || []).some(url => !https(url))) throw new BadRequestException('Media URLs must use HTTPS.');
-    if ((body.media || []).some(m => !['IMAGE', 'VIDEO'].includes(m.type || '') || !m.url || !https(m.url))) throw new BadRequestException('Each gallery item must have a valid image or video URL.');
+    if ((body.media || []).some(m => !['IMAGE', 'VIDEO'].includes(m.type || '') || !m.url || !https(m.url) || !https(m.thumbnailUrl))) throw new BadRequestException('Each gallery item must have a valid image or video URL.');
     const slug = await uniqueSlug(this.prisma, body.slug?.trim() || title);
     if (!slug) throw new BadRequestException('A valid slug is required.');
-    return this.prisma.trendingVideo.create({ data: { title, slug, type, description: body.description?.trim() || null, content: body.content?.trim() || null, category: body.category?.trim() || null, tags: (body.tags || []).map(t => t.trim().toLowerCase()).filter(Boolean), videoUrl: body.videoUrl || null, imageUrls: body.imageUrls || [], thumbnailUrl: body.thumbnailUrl || null, isFeatured: !!body.isFeatured, priority: Math.max(0, Math.trunc(Number(body.priority) || 0)), status: body.status === TrendingVideoStatus.PUBLISHED ? TrendingVideoStatus.PUBLISHED : TrendingVideoStatus.DRAFT, publishedAt: body.status === TrendingVideoStatus.PUBLISHED ? new Date() : null, createdById: user.id, media: body.media?.length ? { create: body.media.map((m, index) => ({ type: m.type, url: m.url, description: m.description?.trim() || null, sortOrder: Number.isFinite(m.sortOrder) ? m.sortOrder : index })) } : undefined } });
+    return this.prisma.trendingVideo.create({ data: { title, slug, type, description: body.description?.trim() || null, content: body.content?.trim() || null, category: body.category?.trim() || null, tags: (body.tags || []).map(t => t.trim().toLowerCase()).filter(Boolean), videoUrl: body.videoUrl || null, imageUrls: body.imageUrls || [], thumbnailUrl: body.thumbnailUrl || null, isFeatured: !!body.isFeatured, priority: Math.max(0, Math.trunc(Number(body.priority) || 0)), status: body.status === TrendingVideoStatus.PUBLISHED ? TrendingVideoStatus.PUBLISHED : TrendingVideoStatus.DRAFT, publishedAt: body.status === TrendingVideoStatus.PUBLISHED ? new Date() : null, createdById: user.id, media: body.media?.length ? { create: body.media.map((m, index) => ({ type: m.type, url: m.url, thumbnailUrl: m.thumbnailUrl || null, description: m.description?.trim() || null, sortOrder: Number.isFinite(m.sortOrder) ? m.sortOrder : index })) } : undefined } });
   }
 
   @Patch('admin/:id')
