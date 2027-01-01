@@ -10,6 +10,17 @@ type PostBody = { title?: string; slug?: string; type?: TrendingPostType; descri
 const https = (value?: string | null) => !value || /^https:\/\//i.test(value);
 const slugify = (value: string) => value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 150);
 
+async function uniqueSlug(prisma: PrismaService, value: string, excludeId?: string): Promise<string> {
+  const base = slugify(value) || 'post';
+  let candidate = base;
+  let suffix = 2;
+  while (await prisma.trendingVideo.findFirst({ where: { slug: candidate, ...(excludeId ? { id: { not: excludeId } } : {}) }, select: { id: true } })) {
+    const tail = `-${suffix++}`;
+    candidate = `${base.slice(0, 150 - tail.length)}${tail}`;
+  }
+  return candidate;
+}
+
 @Controller('trending')
 export class TrendingController {
   constructor(private readonly prisma: PrismaService) {}
@@ -97,7 +108,7 @@ export class TrendingController {
     if (type === TrendingPostType.IMAGE && !(body.imageUrls?.length)) throw new BadRequestException('An image post requires at least one image.');
     if (type === TrendingPostType.ARTICLE && !body.content?.trim()) throw new BadRequestException('An article requires written content.');
     if (!https(body.videoUrl) || !https(body.thumbnailUrl) || (body.imageUrls || []).some(url => !https(url))) throw new BadRequestException('Media URLs must use HTTPS.');
-    const slug = slugify(body.slug?.trim() || title);
+    const slug = await uniqueSlug(this.prisma, body.slug?.trim() || title);
     if (!slug) throw new BadRequestException('A valid slug is required.');
     return this.prisma.trendingVideo.create({ data: { title, slug, type, description: body.description?.trim() || null, content: body.content?.trim() || null, category: body.category?.trim() || null, tags: (body.tags || []).map(t => t.trim().toLowerCase()).filter(Boolean), videoUrl: body.videoUrl || null, imageUrls: body.imageUrls || [], thumbnailUrl: body.thumbnailUrl || null, isFeatured: !!body.isFeatured, priority: Math.max(0, Math.trunc(Number(body.priority) || 0)), status: body.status === TrendingVideoStatus.PUBLISHED ? TrendingVideoStatus.PUBLISHED : TrendingVideoStatus.DRAFT, publishedAt: body.status === TrendingVideoStatus.PUBLISHED ? new Date() : null, createdById: user.id } });
   }
