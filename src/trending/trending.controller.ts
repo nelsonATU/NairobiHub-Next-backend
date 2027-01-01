@@ -6,7 +6,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 
-type PostBody = { media?: Array<{ type?: 'IMAGE' | 'VIDEO'; url?: string; description?: string; sortOrder?: number }>; title?: string; slug?: string; type?: TrendingPostType; description?: string; content?: string; category?: string; tags?: string[]; videoUrl?: string | null; imageUrls?: string[]; thumbnailUrl?: string | null; priority?: number; isFeatured?: boolean; status?: TrendingVideoStatus };
+type PostBody = { media?: Array<{ type: 'IMAGE' | 'VIDEO'; url: string; description?: string; sortOrder?: number }>; title?: string; slug?: string; type?: TrendingPostType; description?: string; content?: string; category?: string; tags?: string[]; videoUrl?: string | null; imageUrls?: string[]; thumbnailUrl?: string | null; priority?: number; isFeatured?: boolean; status?: TrendingVideoStatus };
 const https = (value?: string | null) => !value || /^https:\/\//i.test(value);
 const slugify = (value: string) => value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 150);
 
