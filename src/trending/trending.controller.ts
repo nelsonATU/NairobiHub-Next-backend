@@ -1,63 +1,81 @@
-import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, Patch, Post, UseGuards } from '@nestjs/common';
-import { TrendingVideoStatus, UserRole } from '@prisma/client';
+import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { TrendingPostType, TrendingVideoStatus, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 
+type PostBody = { title?: string; slug?: string; type?: TrendingPostType; description?: string; content?: string; category?: string; tags?: string[]; videoUrl?: string | null; imageUrls?: string[]; thumbnailUrl?: string | null; priority?: number; isFeatured?: boolean; status?: TrendingVideoStatus };
+const https = (value?: string | null) => !value || /^https:\/\//i.test(value);
+const slugify = (value: string) => value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 150);
+
 @Controller('trending')
 export class TrendingController {
   constructor(private readonly prisma: PrismaService) {}
 
   @Get()
-  async publicVideos() {
-    return this.prisma.trendingVideo.findMany({
-      where: { status: TrendingVideoStatus.PUBLISHED },
-      orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
-      select: { id: true, title: true, description: true, videoUrl: true, thumbnailUrl: true, priority: true, impressionCount: true, viewCount: true, createdAt: true },
-    });
+  async publicPosts(@Query('q') q?: string, @Query('type') type?: TrendingPostType, @Query('category') category?: string, @Query('page') page = '1', @Query('limit') limit = '12') {
+    const take = Math.min(30, Math.max(1, Number(limit) || 12));
+    const skip = (Math.max(1, Number(page) || 1) - 1) * take;
+    const where = { status: TrendingVideoStatus.PUBLISHED, ...(Object.values(TrendingPostType).includes(type as TrendingPostType) ? { type } : {}), ...(category ? { category: { equals: category, mode: 'insensitive' as const } } : {}), ...(q?.trim() ? { OR: [{ title: { contains: q.trim(), mode: 'insensitive' as const } }, { description: { contains: q.trim(), mode: 'insensitive' as const } }, { content: { contains: q.trim(), mode: 'insensitive' as const } }, { tags: { has: q.trim().toLowerCase() } }] } : {}) };
+    const [items,total] = await this.prisma.$transaction([
+      this.prisma.trendingVideo.findMany({ where, orderBy: [{ isFeatured: 'desc' }, { priority: 'desc' }, { publishedAt: 'desc' }, { createdAt: 'desc' }], skip, take, select: { id: true, slug: true, type: true, title: true, description: true, content: true, category: true, tags: true, videoUrl: true, imageUrls: true, thumbnailUrl: true, isFeatured: true, impressionCount: true, viewCount: true, publishedAt: true, createdAt: true } }),
+      this.prisma.trendingVideo.count({ where }),
+    ]);
+    return { items, total, page: Math.max(1, Number(page) || 1), limit: take, totalPages: Math.ceil(total / take) };
+  }
+
+  @Get('post/:slug')
+  async publicPost(@Param('slug') slug: string) {
+    const post = await this.prisma.trendingVideo.findFirst({ where: { slug, status: TrendingVideoStatus.PUBLISHED }, select: { id: true, slug: true, type: true, title: true, description: true, content: true, category: true, tags: true, videoUrl: true, imageUrls: true, thumbnailUrl: true, isFeatured: true, viewCount: true, publishedAt: true, createdAt: true } });
+    if (!post) throw new NotFoundException('Trending post not found.');
+    return post;
   }
 
   @Get('admin')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.SUPER_ADMIN)
-  async adminVideos() {
-    return this.prisma.trendingVideo.findMany({
-      orderBy: [{ status: 'asc' }, { priority: 'desc' }, { createdAt: 'desc' }],
-      include: { createdBy: { select: { id: true, displayName: true, email: true } } },
-    });
+  async adminPosts() {
+    return this.prisma.trendingVideo.findMany({ orderBy: [{ status: 'asc' }, { isFeatured: 'desc' }, { priority: 'desc' }, { createdAt: 'desc' }], include: { createdBy: { select: { id: true, displayName: true, email: true } } } });
   }
 
   @Post('admin')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.SUPER_ADMIN)
-  async create(@CurrentUser() user: { id: string }, @Body() body: { title?: string; description?: string; videoUrl?: string; thumbnailUrl?: string; priority?: number; status?: TrendingVideoStatus }) {
+  async create(@CurrentUser() user: { id: string }, @Body() body: PostBody) {
     const title = body.title?.trim();
-    if (!title || !body.videoUrl || !/^https:\/\//i.test(body.videoUrl)) throw new BadRequestException('A title and valid HTTPS video URL are required.');
-    if (body.thumbnailUrl && !/^https:\/\//i.test(body.thumbnailUrl)) throw new BadRequestException('Thumbnail URL must use HTTPS.');
-    return this.prisma.trendingVideo.create({
-      data: { title, description: body.description?.trim() || null, videoUrl: body.videoUrl, thumbnailUrl: body.thumbnailUrl || null, priority: Math.max(0, Math.trunc(Number(body.priority) || 0)), status: body.status === TrendingVideoStatus.PUBLISHED ? TrendingVideoStatus.PUBLISHED : TrendingVideoStatus.DRAFT, createdById: user.id },
-    });
+    const type = body.type || TrendingPostType.VIDEO;
+    if (!title) throw new BadRequestException('A title is required.');
+    if (!Object.values(TrendingPostType).includes(type)) throw new BadRequestException('Invalid post type.');
+    if (type === TrendingPostType.VIDEO && !https(body.videoUrl)) throw new BadRequestException('Video URL must use HTTPS.');
+    if (type === TrendingPostType.VIDEO && !body.videoUrl) throw new BadRequestException('A video post requires a video file.');
+    if (type === TrendingPostType.IMAGE && !(body.imageUrls?.length)) throw new BadRequestException('An image post requires at least one image.');
+    if (type === TrendingPostType.ARTICLE && !body.content?.trim()) throw new BadRequestException('An article requires written content.');
+    if (!https(body.videoUrl) || !https(body.thumbnailUrl) || (body.imageUrls || []).some(url => !https(url))) throw new BadRequestException('Media URLs must use HTTPS.');
+    const slug = slugify(body.slug?.trim() || title);
+    if (!slug) throw new BadRequestException('A valid slug is required.');
+    return this.prisma.trendingVideo.create({ data: { title, slug, type, description: body.description?.trim() || null, content: body.content?.trim() || null, category: body.category?.trim() || null, tags: (body.tags || []).map(t => t.trim().toLowerCase()).filter(Boolean), videoUrl: body.videoUrl || null, imageUrls: body.imageUrls || [], thumbnailUrl: body.thumbnailUrl || null, isFeatured: !!body.isFeatured, priority: Math.max(0, Math.trunc(Number(body.priority) || 0)), status: body.status === TrendingVideoStatus.PUBLISHED ? TrendingVideoStatus.PUBLISHED : TrendingVideoStatus.DRAFT, publishedAt: body.status === TrendingVideoStatus.PUBLISHED ? new Date() : null, createdById: user.id } });
   }
 
   @Patch('admin/:id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.SUPER_ADMIN)
-  async update(@Param('id') id: string, @Body() body: { title?: string; description?: string; videoUrl?: string; thumbnailUrl?: string | null; priority?: number; status?: TrendingVideoStatus }) {
-    const current = await this.prisma.trendingVideo.findUnique({ where: { id }, select: { id: true } });
-    if (!current) throw new NotFoundException('Trending video not found.');
-    if (body.videoUrl && !/^https:\/\//i.test(body.videoUrl)) throw new BadRequestException('Video URL must use HTTPS.');
-    if (body.thumbnailUrl && !/^https:\/\//i.test(body.thumbnailUrl)) throw new BadRequestException('Thumbnail URL must use HTTPS.');
-    if (body.status && !Object.values(TrendingVideoStatus).includes(body.status)) throw new BadRequestException('Invalid promotion status.');
-    return this.prisma.trendingVideo.update({ where: { id }, data: {
-      ...(body.title !== undefined ? { title: body.title.trim() } : {}),
-      ...(body.description !== undefined ? { description: body.description.trim() || null } : {}),
-      ...(body.videoUrl !== undefined ? { videoUrl: body.videoUrl } : {}),
-      ...(body.thumbnailUrl !== undefined ? { thumbnailUrl: body.thumbnailUrl || null } : {}),
-      ...(body.priority !== undefined ? { priority: Math.max(0, Math.trunc(Number(body.priority) || 0)) } : {}),
-      ...(body.status !== undefined ? { status: body.status } : {}),
-    } });
+  async update(@Param('id') id: string, @Body() body: PostBody) {
+    const current = await this.prisma.trendingVideo.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('Trending post not found.');
+    const type = body.type || current.type;
+    const title = body.title?.trim() || current.title;
+    const videoUrl = body.videoUrl === undefined ? current.videoUrl : body.videoUrl;
+    const imageUrls = body.imageUrls === undefined ? current.imageUrls : body.imageUrls;
+    const content = body.content === undefined ? current.content : body.content;
+    if (type === TrendingPostType.VIDEO && !videoUrl) throw new BadRequestException('A video post requires a video file.');
+    if (type === TrendingPostType.IMAGE && !imageUrls.length) throw new BadRequestException('An image post requires at least one image.');
+    if (type === TrendingPostType.ARTICLE && !content?.trim()) throw new BadRequestException('An article requires written content.');
+    if (!https(videoUrl) || !https(body.thumbnailUrl) || imageUrls.some(url => !https(url))) throw new BadRequestException('Media URLs must use HTTPS.');
+    const slug = slugify(body.slug?.trim() || (body.title ? title : current.slug));
+    if (body.status === TrendingVideoStatus.PUBLISHED && current.status !== TrendingVideoStatus.PUBLISHED && !slug) throw new BadRequestException('A valid slug is required.');
+    return this.prisma.trendingVideo.update({ where: { id }, data: { ...(body.title !== undefined ? { title } : {}), ...(body.slug !== undefined || body.title !== undefined ? { slug } : {}), ...(body.type !== undefined ? { type } : {}), ...(body.description !== undefined ? { description: body.description.trim() || null } : {}), ...(body.content !== undefined ? { content: body.content.trim() || null } : {}), ...(body.category !== undefined ? { category: body.category.trim() || null } : {}), ...(body.tags !== undefined ? { tags: body.tags.map(t => t.trim().toLowerCase()).filter(Boolean) } : {}), ...(body.videoUrl !== undefined ? { videoUrl: body.videoUrl } : {}), ...(body.imageUrls !== undefined ? { imageUrls: body.imageUrls } : {}), ...(body.thumbnailUrl !== undefined ? { thumbnailUrl: body.thumbnailUrl } : {}), ...(body.priority !== undefined ? { priority: Math.max(0, Math.trunc(Number(body.priority) || 0)) } : {}), ...(body.isFeatured !== undefined ? { isFeatured: !!body.isFeatured } : {}), ...(body.status !== undefined ? { status: body.status, publishedAt: body.status === TrendingVideoStatus.PUBLISHED ? (current.publishedAt || new Date()) : null } : {}) } });
   }
 
   @Delete('admin/:id')
@@ -65,22 +83,22 @@ export class TrendingController {
   @Roles(UserRole.SUPER_ADMIN)
   async remove(@Param('id') id: string) {
     const result = await this.prisma.trendingVideo.deleteMany({ where: { id } });
-    if (!result.count) throw new NotFoundException('Trending video not found.');
+    if (!result.count) throw new NotFoundException('Trending post not found.');
     return { success: true };
   }
 
   @Post(':id/impression')
   async impression(@Param('id') id: string) {
     const result = await this.prisma.trendingVideo.updateMany({ where: { id, status: TrendingVideoStatus.PUBLISHED }, data: { impressionCount: { increment: 1 } } });
-    if (!result.count) throw new NotFoundException('Trending video not found.');
+    if (!result.count) throw new NotFoundException('Trending post not found.');
     return { success: true };
   }
 
   @Post(':id/view')
   async view(@Param('id') id: string) {
     const result = await this.prisma.trendingVideo.updateMany({ where: { id, status: TrendingVideoStatus.PUBLISHED }, data: { viewCount: { increment: 1 } } });
-    if (!result.count) throw new NotFoundException('Trending video not found.');
-    const video = await this.prisma.trendingVideo.findUnique({ where: { id }, select: { viewCount: true } });
-    return { success: true, viewCount: video?.viewCount ?? 0 };
+    if (!result.count) throw new NotFoundException('Trending post not found.');
+    const post = await this.prisma.trendingVideo.findUnique({ where: { id }, select: { viewCount: true } });
+    return { success: true, viewCount: post?.viewCount ?? 0 };
   }
 }
