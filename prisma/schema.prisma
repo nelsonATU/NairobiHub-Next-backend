@@ -529,6 +529,7 @@ model TrendingMedia {
   post        TrendingVideo    @relation(fields: [postId], references: [id], onDelete: Cascade)
   type        MediaType
   url         String
+  thumbnailUrl String?
   description String?
   sortOrder   Int              @default(0)
   createdAt   DateTime         @default(now())
