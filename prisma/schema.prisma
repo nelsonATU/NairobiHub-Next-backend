@@ -64,6 +64,12 @@ enum TrendingVideoStatus {
   PUBLISHED
 }
 
+enum TrendingPostType {
+  VIDEO
+  IMAGE
+  ARTICLE
+}
+
 enum FeedbackStatus {
   APPROVED
   HIDDEN
@@ -471,10 +477,18 @@ model AgencyPayment {
 
 model TrendingVideo {
   id              String              @id @default(cuid())
+  slug            String              @unique
+  type            TrendingPostType    @default(VIDEO)
   title           String
   description     String?
-  videoUrl        String
+  content         String?
+  category        String?
+  tags            String[]            @default([])
+  videoUrl        String?
+  imageUrls       String[]            @default([])
   thumbnailUrl    String?
+  isFeatured      Boolean             @default(false)
+  publishedAt     DateTime?
   status          TrendingVideoStatus @default(DRAFT)
   priority        Int                 @default(0)
   impressionCount Int                 @default(0)
