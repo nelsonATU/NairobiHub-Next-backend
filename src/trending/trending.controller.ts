@@ -6,7 +6,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 
-type PostBody = { title?: string; slug?: string; type?: TrendingPostType; description?: string; content?: string; category?: string; tags?: string[]; videoUrl?: string | null; imageUrls?: string[]; thumbnailUrl?: string | null; priority?: number; isFeatured?: boolean; status?: TrendingVideoStatus };
+type PostBody = { media?: Array<{ type?: 'IMAGE' | 'VIDEO'; url?: string; description?: string; sortOrder?: number }>; title?: string; slug?: string; type?: TrendingPostType; description?: string; content?: string; category?: string; tags?: string[]; videoUrl?: string | null; imageUrls?: string[]; thumbnailUrl?: string | null; priority?: number; isFeatured?: boolean; status?: TrendingVideoStatus };
 const https = (value?: string | null) => !value || /^https:\/\//i.test(value);
 const slugify = (value: string) => value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 150);
 
@@ -31,7 +31,7 @@ export class TrendingController {
     const skip = (Math.max(1, Number(page) || 1) - 1) * take;
     const where = { status: TrendingVideoStatus.PUBLISHED, ...(Object.values(TrendingPostType).includes(type as TrendingPostType) ? { type: type as TrendingPostType } : {}), ...(category ? { category: { equals: category, mode: 'insensitive' as const } } : {}), ...(q?.trim() ? { OR: [{ title: { contains: q.trim(), mode: 'insensitive' as const } }, { description: { contains: q.trim(), mode: 'insensitive' as const } }, { content: { contains: q.trim(), mode: 'insensitive' as const } }, { tags: { has: q.trim().toLowerCase() } }] } : {}) };
     const [items,total] = await this.prisma.$transaction([
-      this.prisma.trendingVideo.findMany({ where, orderBy: [{ isFeatured: 'desc' }, { priority: 'desc' }, { publishedAt: 'desc' }, { createdAt: 'desc' }], skip, take, select: { id: true, slug: true, type: true, title: true, description: true, content: true, category: true, tags: true, videoUrl: true, imageUrls: true, thumbnailUrl: true, isFeatured: true, impressionCount: true, viewCount: true, publishedAt: true, createdAt: true } }),
+      this.prisma.trendingVideo.findMany({ where, orderBy: [{ isFeatured: 'desc' }, { priority: 'desc' }, { publishedAt: 'desc' }, { createdAt: 'desc' }], skip, take, select: { id: true, slug: true, type: true, title: true, description: true, content: true, category: true, tags: true, videoUrl: true, imageUrls: true, thumbnailUrl: true, media: { orderBy: { sortOrder: 'asc' } }, isFeatured: true, impressionCount: true, viewCount: true, publishedAt: true, createdAt: true } }),
       this.prisma.trendingVideo.count({ where }),
     ]);
     return { items, total, page: Math.max(1, Number(page) || 1), limit: take, totalPages: Math.ceil(total / take) };
@@ -39,7 +39,7 @@ export class TrendingController {
 
   @Get('post/:slug')
   async publicPost(@Param('slug') slug: string) {
-    const post = await this.prisma.trendingVideo.findFirst({ where: { slug, status: TrendingVideoStatus.PUBLISHED }, select: { id: true, slug: true, type: true, title: true, description: true, content: true, category: true, tags: true, videoUrl: true, imageUrls: true, thumbnailUrl: true, isFeatured: true, viewCount: true, publishedAt: true, createdAt: true } });
+    const post = await this.prisma.trendingVideo.findFirst({ where: { slug, status: TrendingVideoStatus.PUBLISHED }, select: { id: true, slug: true, type: true, title: true, description: true, content: true, category: true, tags: true, videoUrl: true, imageUrls: true, thumbnailUrl: true, media: { orderBy: { sortOrder: 'asc' } }, isFeatured: true, viewCount: true, publishedAt: true, createdAt: true } });
     if (!post) throw new NotFoundException('Trending post not found.');
     return post;
   }
@@ -92,7 +92,7 @@ export class TrendingController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.SUPER_ADMIN)
   async adminPosts() {
-    return this.prisma.trendingVideo.findMany({ orderBy: [{ status: 'asc' }, { isFeatured: 'desc' }, { priority: 'desc' }, { createdAt: 'desc' }], include: { createdBy: { select: { id: true, displayName: true, email: true } } } });
+    return this.prisma.trendingVideo.findMany({ orderBy: [{ status: 'asc' }, { isFeatured: 'desc' }, { priority: 'desc' }, { createdAt: 'desc' }], include: { media: { orderBy: { sortOrder: 'asc' } }, createdBy: { select: { id: true, displayName: true, email: true } } } });
   }
 
   @Post('admin')
@@ -110,7 +110,7 @@ export class TrendingController {
     if (!https(body.videoUrl) || !https(body.thumbnailUrl) || (body.imageUrls || []).some(url => !https(url))) throw new BadRequestException('Media URLs must use HTTPS.');
     const slug = await uniqueSlug(this.prisma, body.slug?.trim() || title);
     if (!slug) throw new BadRequestException('A valid slug is required.');
-    return this.prisma.trendingVideo.create({ data: { title, slug, type, description: body.description?.trim() || null, content: body.content?.trim() || null, category: body.category?.trim() || null, tags: (body.tags || []).map(t => t.trim().toLowerCase()).filter(Boolean), videoUrl: body.videoUrl || null, imageUrls: body.imageUrls || [], thumbnailUrl: body.thumbnailUrl || null, isFeatured: !!body.isFeatured, priority: Math.max(0, Math.trunc(Number(body.priority) || 0)), status: body.status === TrendingVideoStatus.PUBLISHED ? TrendingVideoStatus.PUBLISHED : TrendingVideoStatus.DRAFT, publishedAt: body.status === TrendingVideoStatus.PUBLISHED ? new Date() : null, createdById: user.id } });
+    return this.prisma.trendingVideo.create({ data: { title, slug, type, description: body.description?.trim() || null, content: body.content?.trim() || null, category: body.category?.trim() || null, tags: (body.tags || []).map(t => t.trim().toLowerCase()).filter(Boolean), videoUrl: body.videoUrl || null, imageUrls: body.imageUrls || [], thumbnailUrl: body.thumbnailUrl || null, isFeatured: !!body.isFeatured, priority: Math.max(0, Math.trunc(Number(body.priority) || 0)), status: body.status === TrendingVideoStatus.PUBLISHED ? TrendingVideoStatus.PUBLISHED : TrendingVideoStatus.DRAFT, publishedAt: body.status === TrendingVideoStatus.PUBLISHED ? new Date() : null, createdById: user.id, media: body.media?.length ? { create: body.media.map((m, index) => ({ type: m.type, url: m.url, description: m.description?.trim() || null, sortOrder: Number.isFinite(m.sortOrder) ? m.sortOrder : index })) } : undefined } });
   }
 
   @Patch('admin/:id')
@@ -130,7 +130,7 @@ export class TrendingController {
     if (!https(videoUrl) || !https(body.thumbnailUrl) || imageUrls.some(url => !https(url))) throw new BadRequestException('Media URLs must use HTTPS.');
     const slug = body.slug?.trim() ? await uniqueSlug(this.prisma, body.slug.trim(), id) : body.title ? await uniqueSlug(this.prisma, title, id) : current.slug;
     if (body.status === TrendingVideoStatus.PUBLISHED && current.status !== TrendingVideoStatus.PUBLISHED && !slug) throw new BadRequestException('A valid slug is required.');
-    return this.prisma.trendingVideo.update({ where: { id }, data: { ...(body.title !== undefined ? { title } : {}), ...(body.slug !== undefined || body.title !== undefined ? { slug } : {}), ...(body.type !== undefined ? { type } : {}), ...(body.description !== undefined ? { description: body.description.trim() || null } : {}), ...(body.content !== undefined ? { content: body.content.trim() || null } : {}), ...(body.category !== undefined ? { category: body.category.trim() || null } : {}), ...(body.tags !== undefined ? { tags: body.tags.map(t => t.trim().toLowerCase()).filter(Boolean) } : {}), ...(body.videoUrl !== undefined ? { videoUrl: body.videoUrl } : {}), ...(body.imageUrls !== undefined ? { imageUrls: body.imageUrls } : {}), ...(body.thumbnailUrl !== undefined ? { thumbnailUrl: body.thumbnailUrl } : {}), ...(body.priority !== undefined ? { priority: Math.max(0, Math.trunc(Number(body.priority) || 0)) } : {}), ...(body.isFeatured !== undefined ? { isFeatured: !!body.isFeatured } : {}), ...(body.status !== undefined ? { status: body.status, publishedAt: body.status === TrendingVideoStatus.PUBLISHED ? (current.publishedAt || new Date()) : null } : {}) } });
+    return this.prisma.trendingVideo.update({ where: { id }, data: { ...(body.title !== undefined ? { title } : {}), ...(body.slug !== undefined || body.title !== undefined ? { slug } : {}), ...(body.type !== undefined ? { type } : {}), ...(body.description !== undefined ? { description: body.description.trim() || null } : {}), ...(body.content !== undefined ? { content: body.content.trim() || null } : {}), ...(body.category !== undefined ? { category: body.category.trim() || null } : {}), ...(body.tags !== undefined ? { tags: body.tags.map(t => t.trim().toLowerCase()).filter(Boolean) } : {}), ...(body.videoUrl !== undefined ? { videoUrl: body.videoUrl } : {}), ...(body.imageUrls !== undefined ? { imageUrls: body.imageUrls } : {}), ...(body.thumbnailUrl !== undefined ? { thumbnailUrl: body.thumbnailUrl } : {}), ...(body.media !== undefined ? { media: { deleteMany: {}, ...(body.media.length ? { create: body.media.map((m, index) => ({ type: m.type, url: m.url, description: m.description?.trim() || null, sortOrder: Number.isFinite(m.sortOrder) ? m.sortOrder : index })) } : {}) } } : {}), ...(body.priority !== undefined ? { priority: Math.max(0, Math.trunc(Number(body.priority) || 0)) } : {}), ...(body.isFeatured !== undefined ? { isFeatured: !!body.isFeatured } : {}), ...(body.status !== undefined ? { status: body.status, publishedAt: body.status === TrendingVideoStatus.PUBLISHED ? (current.publishedAt || new Date()) : null } : {}) } });
   }
 
   @Delete('admin/:id')
