@@ -33,6 +33,50 @@ export class TrendingController {
     return post;
   }
 
+  @Get('post/:slug/comments')
+  async publicComments(@Param('slug') slug: string) {
+    const post = await this.prisma.trendingVideo.findFirst({ where: { slug, status: TrendingVideoStatus.PUBLISHED }, select: { id: true } });
+    if (!post) throw new NotFoundException('Trending post not found.');
+    return this.prisma.trendingComment.findMany({
+      where: { postId: post.id, status: 'APPROVED', parentId: null },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, authorName: true, content: true, createdAt: true, replies: { where: { status: 'APPROVED' }, orderBy: { createdAt: 'asc' }, select: { id: true, authorName: true, content: true, createdAt: true } } },
+    });
+  }
+
+  @Post('post/:slug/comments')
+  async addPublicComment(@Param('slug') slug: string, @Body() body: { authorName?: string; authorEmail?: string; content?: string; parentId?: string }) {
+    const post = await this.prisma.trendingVideo.findFirst({ where: { slug, status: TrendingVideoStatus.PUBLISHED }, select: { id: true } });
+    if (!post) throw new NotFoundException('Trending post not found.');
+    const authorName = body.authorName?.trim();
+    const content = body.content?.trim();
+    if (!authorName || authorName.length > 80) throw new BadRequestException('Enter a name of up to 80 characters.');
+    if (!content || content.length > 2000) throw new BadRequestException('Comment must contain 1–2000 characters.');
+    if (body.authorEmail && (body.authorEmail.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(body.authorEmail))) throw new BadRequestException('Enter a valid email address.');
+    if (body.parentId) {
+      const parent = await this.prisma.trendingComment.findFirst({ where: { id: body.parentId, postId: post.id, status: 'APPROVED' }, select: { id: true, parentId: true } });
+      if (!parent || parent.parentId) throw new BadRequestException('Invalid comment reply target.');
+    }
+    return this.prisma.trendingComment.create({ data: { postId: post.id, parentId: body.parentId || null, authorName, authorEmail: body.authorEmail?.trim() || null, content }, select: { id: true, authorName: true, content: true, createdAt: true } });
+  }
+
+  @Get('admin/comments')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.SUPER_ADMIN)
+  async adminComments() {
+    return this.prisma.trendingComment.findMany({ orderBy: { createdAt: 'desc' }, include: { post: { select: { id: true, title: true, slug: true } } } });
+  }
+
+  @Patch('admin/comments/:id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.SUPER_ADMIN)
+  async moderateComment(@Param('id') id: string, @Body() body: { status?: 'APPROVED' | 'HIDDEN' }) {
+    if (!['APPROVED', 'HIDDEN'].includes(body.status || '')) throw new BadRequestException('Invalid comment status.');
+    const result = await this.prisma.trendingComment.updateMany({ where: { id }, data: { status: body.status } });
+    if (!result.count) throw new NotFoundException('Comment not found.');
+    return this.prisma.trendingComment.findUnique({ where: { id } });
+  }
+
   @Get('admin')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.SUPER_ADMIN)
@@ -73,7 +117,7 @@ export class TrendingController {
     if (type === TrendingPostType.IMAGE && !imageUrls.length) throw new BadRequestException('An image post requires at least one image.');
     if (type === TrendingPostType.ARTICLE && !content?.trim()) throw new BadRequestException('An article requires written content.');
     if (!https(videoUrl) || !https(body.thumbnailUrl) || imageUrls.some(url => !https(url))) throw new BadRequestException('Media URLs must use HTTPS.');
-    const slug = slugify(body.slug?.trim() || (body.title ? title : current.slug));
+    const slug = body.slug?.trim() ? await uniqueSlug(this.prisma, body.slug.trim(), id) : body.title ? await uniqueSlug(this.prisma, title, id) : current.slug;
     if (body.status === TrendingVideoStatus.PUBLISHED && current.status !== TrendingVideoStatus.PUBLISHED && !slug) throw new BadRequestException('A valid slug is required.');
     return this.prisma.trendingVideo.update({ where: { id }, data: { ...(body.title !== undefined ? { title } : {}), ...(body.slug !== undefined || body.title !== undefined ? { slug } : {}), ...(body.type !== undefined ? { type } : {}), ...(body.description !== undefined ? { description: body.description.trim() || null } : {}), ...(body.content !== undefined ? { content: body.content.trim() || null } : {}), ...(body.category !== undefined ? { category: body.category.trim() || null } : {}), ...(body.tags !== undefined ? { tags: body.tags.map(t => t.trim().toLowerCase()).filter(Boolean) } : {}), ...(body.videoUrl !== undefined ? { videoUrl: body.videoUrl } : {}), ...(body.imageUrls !== undefined ? { imageUrls: body.imageUrls } : {}), ...(body.thumbnailUrl !== undefined ? { thumbnailUrl: body.thumbnailUrl } : {}), ...(body.priority !== undefined ? { priority: Math.max(0, Math.trunc(Number(body.priority) || 0)) } : {}), ...(body.isFeatured !== undefined ? { isFeatured: !!body.isFeatured } : {}), ...(body.status !== undefined ? { status: body.status, publishedAt: body.status === TrendingVideoStatus.PUBLISHED ? (current.publishedAt || new Date()) : null } : {}) } });
   }
